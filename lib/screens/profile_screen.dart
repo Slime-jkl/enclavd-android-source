@@ -951,7 +951,11 @@ class _ProfileHeader extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // Rank badge above the username (same chip as the likers sheet).
-                        RankBadge(rank: profile.rank),
+                        // The website's effective rank for a blocked account is
+                        // Blocked (shown as "Barred"), whatever the stored rank.
+                        RankBadge(
+                          rank: profile.isBlocked ? 'Blocked' : profile.rank,
+                        ),
                         const SizedBox(height: 4),
                         Row(
                           children: [

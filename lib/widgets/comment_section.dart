@@ -608,7 +608,7 @@ class _CommentRowState extends State<CommentRow> {
     final blocked = comment.isBlocked;
     final nameColor = blocked
         ? context.enclavd.rankName('Blocked')
-        : context.enclavd.rankNameFromCss(comment.nameColor);
+        : context.enclavd.rankNameFor(comment.rank, comment.nameColor);
     final row = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onLongPress: comment.isOwner

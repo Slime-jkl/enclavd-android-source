@@ -217,20 +217,60 @@ void main() {
   });
 
   group('RankColors', () {
-    test('known ranks map to their Tailwind colors', () {
-      expect(EnclavdPalette.dark.rankName('SysOp'),
-          const Color(0xFFC084FC)); // purple-400
-      expect(EnclavdPalette.dark.rankName('Admin'),
-          const Color(0xFFF87171)); // red-400
-      expect(EnclavdPalette.dark.rankName('Officer'),
-          const Color(0xFF60A5FA)); // blue-400
+    test('community ladder steps through gray intensity', () {
+      expect(EnclavdPalette.dark.rankName('Newcomer'),
+          const Color(0xFF6B7280)); // gray-500
+      expect(EnclavdPalette.dark.rankName('Member'),
+          const Color(0xFF9CA3AF)); // gray-400
+      expect(EnclavdPalette.dark.rankName('Sage'),
+          const Color(0xFFD1D5DB)); // gray-300
+      expect(EnclavdPalette.dark.rankName('Pillar'),
+          const Color(0xFFE5E7EB)); // gray-200
+      expect(EnclavdPalette.dark.rankName('Apex'),
+          const Color(0xFFFFFFFF)); // white
       expect(EnclavdPalette.dark.rankName('Founding Member'),
-          const Color(0xFFFACC15)); // yellow-400
-      expect(EnclavdPalette.dark.rankName('Labcoat'), const Color(0xFFFFFFFF));
+          const Color(0xFFF3F4F6)); // gray-100
     });
 
-    test('unknown rank falls back to Member gray', () {
+    test('staff ranks share the purple accent', () {
+      expect(EnclavdPalette.dark.rankName('SysOp'),
+          const Color(0xFFE9D5FF)); // purple-200
+      expect(EnclavdPalette.dark.rankName('Admin'),
+          const Color(0xFFE9D5FF)); // purple-200
+      expect(EnclavdPalette.dark.rankName('Officer'),
+          const Color(0xFFD8B4FE)); // purple-300
+      expect(EnclavdPalette.dark.rankName('Custodian'),
+          const Color(0xFFD8B4FE)); // purple-300
+    });
+
+    test('blocked and obsolete names stay muted', () {
+      expect(EnclavdPalette.dark.rankName('Blocked'),
+          const Color(0xFF4B5563)); // gray-600
+      expect(EnclavdPalette.dark.rankName('Obsolete'),
+          const Color(0xFF4B5563)); // gray-600
+    });
+
+    test('unknown and retired ranks fall back to Member gray', () {
       expect(EnclavdPalette.dark.rankName('Nonsense'), const Color(0xFF9CA3AF));
+      expect(EnclavdPalette.dark.rankName('Labcoat'), const Color(0xFF9CA3AF));
+    });
+
+    test('avatar rings follow the ladder', () {
+      expect(EnclavdPalette.dark.rankAvatarBorder('SysOp'),
+          const Color(0xFFA855F7)); // purple-500
+      expect(EnclavdPalette.dark.rankAvatarBorder('Apex'),
+          const Color(0x80FFFFFF)); // white/50
+      expect(EnclavdPalette.dark.rankAvatarBorder('Newcomer'),
+          const Color(0xFF374151)); // gray-700
+    });
+
+    test('light palette steps the same ladder down', () {
+      expect(EnclavdPalette.light.rankName('Apex'),
+          const Color(0xFF030712)); // gray-950
+      expect(EnclavdPalette.light.rankName('Newcomer'),
+          const Color(0xFF6B7280)); // gray-500
+      expect(EnclavdPalette.light.rankAvatarBorder('Apex'),
+          const Color(0xFF374151)); // gray-700
     });
   });
 

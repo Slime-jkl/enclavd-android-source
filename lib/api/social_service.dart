@@ -153,13 +153,21 @@ class Comment {
 
 /// Reverse of the server's name_color -> rank (the comments API only sent
 /// the CSS class until it shipped the raw rank; unknown classes ->
-/// Member). Mirrors rankColorFromCssClass in post_card.dart.
+/// Member). Mirrors rankNameFromCss in enclavd_theme.dart.
 String _rankFromNameColor(String cssClass) {
+  if (cssClass.contains('line-through')) return 'Blocked';
+  if (cssClass.contains('purple-300')) return 'Officer';
   if (cssClass.contains('purple')) return 'SysOp';
+  if (cssClass.contains('white')) return 'Apex';
+  if (cssClass.contains('gray-100')) return 'Founding Member';
+  if (cssClass.contains('gray-200')) return 'Pillar';
+  if (cssClass.contains('gray-300')) return 'Sage';
+  if (cssClass.contains('gray-500')) return 'Newcomer';
+  if (cssClass.contains('gray-600')) return 'Obsolete';
+  // Legacy classes from before the rank ladder rework.
   if (cssClass.contains('red')) return 'Admin';
   if (cssClass.contains('blue')) return 'Officer';
   if (cssClass.contains('yellow')) return 'Founding Member';
-  if (cssClass.contains('white')) return 'Labcoat';
   if (cssClass.contains('neutral')) return 'Blocked';
   return 'Member';
 }
@@ -225,7 +233,10 @@ class Liker {
     final m = RegExp(r'>([^<>]+)</a>').firstMatch(html);
     if (m == null) return null;
     final name = m.group(1)!.trim();
-    return name.isEmpty ? null : name;
+    if (name.isEmpty) return null;
+    // The badge relabels Blocked as "Barred"; the API rank is "Blocked".
+    if (name == 'Barred') return 'Blocked';
+    return name;
   }
 }
 
