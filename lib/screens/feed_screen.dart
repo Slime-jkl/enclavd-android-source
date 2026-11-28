@@ -27,6 +27,8 @@ import '../widgets/shimmer.dart';
 import '../widgets/suggestion_row.dart';
 import '../widgets/ui/app_button.dart';
 import '../widgets/ui/app_empty_state.dart';
+import '../widgets/ui/app_motion.dart';
+import '../widgets/ui/app_nav_bar.dart';
 import '../widgets/ui/app_surface.dart';
 import '../widgets/user_menu_drawer.dart';
 import 'compose_screen.dart';
@@ -38,7 +40,7 @@ import 'maintenance_screen.dart';
 import 'messages_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
-import 'search_results_screen.dart';
+import 'search_screen.dart';
 import 'test_screen.dart';
 import 'votes_screen.dart';
 
@@ -51,7 +53,8 @@ class FeedScreen extends StatefulWidget {
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
+class _FeedScreenState extends State<FeedScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   AppServices? _services;
   CurrentUser? _me;
   bool _banGateHandled = false;
@@ -87,50 +90,71 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
   StreamSubscription<RealtimeEvent>? _realtimeSub;
   StreamSubscription<bool>? _sseStatusSub;
 
-  // search: expands into an inline field
-  bool _searching = false;
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
-
-  // New-articles dot on the Updates bottom-nav tab
+  // New-articles dot on the header news button
   bool _hasNewArticles = false;
 
   // Nav pages switch in place under one header + bottom nav; bodies build
   // lazily on first tab visit.
   int _navIndex = 0;
-  bool _articlesTabBuilt = false;
   bool _domainsTabBuilt = false;
   bool _votesTabBuilt = false;
+  bool _searchTabBuilt = false;
+  bool _profileTabBuilt = false;
+  bool _drawerOpen = false;
+
+  // Short fade/slide the IndexedStack plays when the destination changes.
+  // State is retained; only the surface motion is animated.
+  late final AnimationController _tabTransition;
+  double _tabDirection = 1;
 
   // Server-driven bottom nav; defaults until the fetch lands.
   List<NavLink> _nav = const [];
 
   static const _defaultNav = [
     NavLink(url: '', text: 'Feed', public: true),
-    NavLink(url: 'articles', text: 'Updates', public: true),
     NavLink(url: 'domain', text: 'Domains', public: false),
   ];
 
-  static const _knownNavUrls = {'', 'articles', 'domain', 'vote'};
+  static const _knownNavUrls = {'', 'domain', 'vote'};
 
   List<NavLink> get _effectiveNav => _nav.isNotEmpty ? _nav : _defaultNav;
+
+  /// News moved out of the bottom bar into the header. Keep it hidden when
+  /// the site's own nav no longer exposes the page, but show it while the
+  /// nav request is still in flight (empty [_nav] = shipped defaults).
+  bool get _showNewsAction {
+    if (_services == null) return false;
+    return _nav.isEmpty || _nav.any((link) => link.url == 'articles');
+  }
 
   List<NavLink> get _tabs {
     final loggedIn = _services?.apiClient.hasSession ?? true;
     final seen = <String>{};
-    return [
+    final pages = [
       for (final link in _effectiveNav)
         if (_knownNavUrls.contains(link.url) &&
             seen.add(link.url) &&
             (link.public || loggedIn))
           link,
     ];
+    // Search is a first-class destination, not a header action: it sits in
+    // the middle of the destinations so it is the centre of the nav.
+    pages.insert(
+      pages.length ~/ 2,
+      const NavLink(url: 'search', text: 'Search', public: true),
+    );
+    return pages;
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _tabTransition = AnimationController(
+      vsync: this,
+      duration: AppMotion.fast,
+      value: 1,
+    );
     _scrollController.addListener(_onScroll);
     _init();
   }
@@ -194,34 +218,9 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     _unreadTimer?.cancel();
     _realtimeSub?.cancel();
     _sseStatusSub?.cancel();
-    _searchController.dispose();
-    _searchFocus.dispose();
+    _tabTransition.dispose();
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _openSearch() {
-    setState(() => _searching = true);
-  }
-
-  void _closeSearch() {
-    _searchFocus.unfocus();
-    if (!_searching) return;
-    setState(() {
-      _searching = false;
-      _searchController.clear();
-    });
-  }
-
-  void _submitSearch(String raw) {
-    final query = raw.trim();
-    if (query.isEmpty) return;
-    final services = _services;
-    if (services == null) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) =>
-          SearchResultsScreen(search: services.search, query: query),
-    ));
   }
 
   /// Android drops idle SSE sockets, so resume reconnects and re-syncs badges.
@@ -259,7 +258,9 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
               if (_maintenanceGateHandled) return;
               _maintenanceGateHandled = true;
               Navigator.of(context).pushNamedAndRemoveUntil(
-                  MaintenanceScreen.routeName, (_) => false);
+                MaintenanceScreen.routeName,
+                (_) => false,
+              );
               return;
             }
             setState(() => _maintenance = cfg.maintenance);
@@ -297,9 +298,8 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
   Future<void> _openPersonalityTest() async {
     final services = _services;
     if (services == null) return;
-    final completed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => const TestScreen()),
-    );
+    final completed = await Navigator.of(context)
+        .push<bool>(MaterialPageRoute(builder: (_) => const TestScreen()));
     if (completed == true && mounted) _loadMe();
   }
 
@@ -376,6 +376,23 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openNews() async {
+    final services = _services;
+    if (services == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('News')),
+          body: ArticlesScreen(articles: services.articles),
+        ),
+      ),
+    );
+    // The screen advanced the seen-id baseline while it was open.
+    if (mounted && _hasNewArticles) {
+      setState(() => _hasNewArticles = false);
+    }
+  }
+
   Future<void> _openNotifications() async {
     final services = _services;
     if (services == null) return;
@@ -397,8 +414,9 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
       _error = null;
     });
     try {
-      final page =
-          await _services!.feed.firstPage(limit: AppConfig.feedPageSize);
+      final page = await _services!.feed.firstPage(
+        limit: AppConfig.feedPageSize,
+      );
       if (!mounted) return;
       setState(() {
         _posts
@@ -489,8 +507,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     if (_loading || _lastPage == null || !_lastPage!.hasMore) return;
     setState(() => _loading = true);
     try {
-      final page = await _services!.feed
-          .nextPage(_lastPage!, limit: AppConfig.feedPageSize);
+      final page = await _services!.feed.nextPage(
+        _lastPage!,
+        limit: AppConfig.feedPageSize,
+      );
       if (!mounted) return;
       setState(() {
         _posts.addAll(feedAppendPosts(_posts, page.posts));
@@ -511,11 +531,11 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool playSound = true}) async {
     final services = _services;
     if (services == null) {
       await _loadFirst();
-      SoundService.instance.action();
+      if (playSound) SoundService.instance.action();
       return;
     }
     // One list mutation at a time: a pull during a load-more or a pill
@@ -526,8 +546,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     // auto-inserted.
     FeedPage? delta;
     try {
-      delta = await services.feed
-          .newerThan(_seenMaxId, limit: AppConfig.feedPageSize);
+      delta = await services.feed.newerThan(
+        _seenMaxId,
+        limit: AppConfig.feedPageSize,
+      );
     } catch (_) {
       delta = null; // best-effort; the full reload below still runs
     }
@@ -582,8 +604,8 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
         _toast("Couldn't refresh. Check your connection.");
       }
     }
-    // Site's action_sound on an explicit refresh.
-    SoundService.instance.action();
+    // Site's action_sound on an explicit refresh; Home is silent.
+    if (playSound) SoundService.instance.action();
   }
 
   Future<void> _loadNewPosts() async {
@@ -591,8 +613,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     if (services == null || _loading) return;
     FeedPage? delta;
     try {
-      delta = await services.feed
-          .newerThan(_seenMaxId, limit: AppConfig.feedPageSize);
+      delta = await services.feed.newerThan(
+        _seenMaxId,
+        limit: AppConfig.feedPageSize,
+      );
     } catch (_) {
       delta = null;
     }
@@ -629,8 +653,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
         // The lowest pending post fits inside the loaded window already.
         if (tail != null && feedRankCompare(pending.last, tail) <= 0) break;
         if (cursor == null || !cursor.hasMore) break; // feed fully loaded
-        cursor =
-            await services.feed.nextPage(cursor, limit: AppConfig.feedPageSize);
+        cursor = await services.feed.nextPage(
+          cursor,
+          limit: AppConfig.feedPageSize,
+        );
         if (!mounted) return;
         pages.add(cursor);
         loaded = feedMergeRanked(loaded, cursor.posts);
@@ -699,7 +725,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
         curve: Curves.easeOut,
       );
     }
-    unawaited(_refresh());
+    unawaited(_refresh(playSound: false));
   }
 
   Future<void> _openComposer() async {
@@ -720,8 +746,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete this post?'),
-        content: const Text('This cannot be undone. The post and its image '
-            '(if any) will be permanently removed.'),
+        content: const Text(
+          'This cannot be undone. The post and its image '
+          '(if any) will be permanently removed.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -729,8 +757,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text('Delete',
-                style: TextStyle(color: context.enclavd.likeActive)),
+            child: Text(
+              'Delete',
+              style: TextStyle(color: context.enclavd.likeActive),
+            ),
           ),
         ],
       ),
@@ -779,313 +809,354 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     final me = _me;
     // Derived from the server nav rules or the shipped defaults.
     final tabs = _tabs;
-    return Scaffold(
-      key: _scaffoldKey,
-      appBar: AppBar(
-        // Site header: user menu leading, notification icons on the right.
-        titleSpacing: 16,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: InkWell(
-            onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
-            borderRadius: BorderRadius.circular(20),
-            child: me != null
-                ? EnclavdAvatar(
-                    size: 32,
-                    url: me.avatarUrl(AppConfig.apiBaseUrl),
-                    rank: me.banned ? 'Blocked' : me.rank,
-                  )
-                : Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: context.enclavd.cardSecondary,
+    final isFeed = _navIndex < tabs.length && tabs[_navIndex].url == '';
+    final profileRankColor = me == null
+        ? context.enclavd.textSecondary
+        : context.enclavd.rankName(me.banned ? 'Blocked' : me.rank);
+    return PopScope(
+      // Back from a secondary destination returns to Home instead of
+      // dropping the whole app; back on Home still leaves.
+      canPop: _navIndex == 0 && !_drawerOpen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        // Back closes the user menu before it changes destination.
+        if (_drawerOpen) {
+          _scaffoldKey.currentState?.closeEndDrawer();
+          return;
+        }
+        final home = tabs.indexWhere((tab) => tab.url == '');
+        if (home >= 0) _selectDestination(tabs, home);
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        onEndDrawerChanged: (open) {
+          if (!mounted || _drawerOpen == open) return;
+          setState(() => _drawerOpen = open);
+        },
+        appBar: AppBar(
+          // Site header: logo leading, notification icons on the right.
+          titleSpacing: 16,
+          title: const BrandLogo(height: 22),
+          actions: [
+            // News link, moved out of the bottom navigation into the header
+            // and ordered before notifications and DMs.
+            if (_showNewsAction)
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    key: const ValueKey('header-news'),
+                    icon: FaIcon(
+                      FontAwesomeIcons.solidNewspaper,
+                      size: 21,
+                      color: context.enclavd.textSecondary,
                     ),
-                    child: Center(
-                      child: FaIcon(FontAwesomeIcons.user,
-                          size: 15, color: context.enclavd.textSecondary),
-                    ),
+                    tooltip: 'News',
+                    onPressed: _openNews,
                   ),
-          ),
+                  if (_hasNewArticles)
+                    Positioned(
+                      top: 9,
+                      right: 9,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: context.enclavd.background,
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            // Bell notifications link (red unread badge, 99+ capped).
+            if (AppConfig.enableNotifications) ...[
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    icon: FaIcon(
+                      FontAwesomeIcons.solidBell,
+                      size: 22,
+                      color: context.enclavd.textSecondary,
+                    ),
+                    tooltip: 'Notifications',
+                    onPressed: _openNotifications,
+                  ),
+                  if (_notifUnread > 0)
+                    Positioned(
+                      top: 2,
+                      right: 2,
+                      child: Container(
+                        height: 16, // h-4 w-4
+                        constraints: const BoxConstraints(minWidth: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFEF4444), // bg-red-500
+                          borderRadius: BorderRadius.all(Radius.circular(999)),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _notifUnread > 99 ? '99+' : '$_notifUnread',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10, // text-[11px] at h-4
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            // Paper-plane messages link (red unread badge, 99+ capped).
+            if (AppConfig.enableChat) ...[
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    icon: FaIcon(
+                      FontAwesomeIcons.solidPaperPlane,
+                      size: 22,
+                      color: context.enclavd.textSecondary,
+                    ),
+                    tooltip: 'Messages',
+                    onPressed: _openMessages,
+                  ),
+                  if (_unreadMessages > 0)
+                    Positioned(
+                      top: 2,
+                      right: 2,
+                      child: Container(
+                        height: 16, // h-4 w-4
+                        constraints: const BoxConstraints(minWidth: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFEF4444), // bg-red-500
+                          borderRadius: BorderRadius.all(Radius.circular(999)),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _unreadMessages > 99 ? '99+' : '$_unreadMessages',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10, // text-[11px] at h-4
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            // Settings belong to the profile destination; other tabs keep the
+            // header clean for notifications and messages.
+            if (_navIndex >= tabs.length && _services != null)
+              IconButton(
+                key: const ValueKey('profile-settings'),
+                icon: FaIcon(
+                  FontAwesomeIcons.gear,
+                  size: 19,
+                  color: context.enclavd.textSecondary,
+                ),
+                tooltip: 'Settings',
+                onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+              ),
+          ],
         ),
-        title: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 250),
+        // The side menu opposite the logo (site's user-menu dropdown).
+        endDrawer: _services == null
+            ? null
+            : UserMenuDrawer(auth: _services!.auth, onSignOut: _logout),
+        // Tabs switch in place, keeping scroll positions; header, drawer and
+        // bottom nav stay common.
+        body: Column(
+          children: [
+            // Maintenance banner for allowed ranks.
+            if (_maintenance != null) _MaintenanceBanner(config: _maintenance!),
+            Expanded(
+              child: AnimatedBuilder(
+                animation: _tabTransition,
+                child: IndexedStack(
+                  index: _navIndex,
+                  children: [
+                    for (final tab in tabs)
+                      switch (tab.url) {
+                        '' => RefreshIndicator(
+                            onRefresh: () => _refresh(),
+                            color: context.enclavd.link,
+                            child: _buildBody(),
+                          ),
+                        'domain' => _domainsTabBuilt && _services != null
+                            ? DomainsScreen(
+                                domains: _services!.domains,
+                                social: _services!.social,
+                              )
+                            : const SizedBox.shrink(),
+                        'vote' => _votesTabBuilt && _services != null
+                            ? VotesScreen(votes: _services!.votes)
+                            : const SizedBox.shrink(),
+                        'search' => _searchTabBuilt && _services != null
+                            ? SearchScreen(
+                                search: _services!.search,
+                                active: _navIndex == tabs.indexOf(tab),
+                              )
+                            : const SizedBox.shrink(),
+                        _ => const SizedBox.shrink(),
+                      },
+                    if (_profileTabBuilt && me != null)
+                      ProfileScreen(userId: me.id, embedded: true)
+                    else
+                      const SizedBox.shrink(),
+                  ],
+                ),
+                builder: (context, child) {
+                  final t = AppMotion.enter.transform(_tabTransition.value);
+                  return Opacity(
+                    // Never fully transparent: the outgoing surface stays
+                    // legible while the new one settles in.
+                    opacity: 0.72 + 0.28 * t,
+                    child: FractionalTranslation(
+                      translation: Offset(_tabDirection * 0.035 * (1 - t), 0),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+        // The composer FAB is feed-only; it scales away with the feed.
+        floatingActionButton: AnimatedSwitcher(
+          duration: AppMotion.normal,
+          switchInCurve: AppMotion.enter,
+          switchOutCurve: AppMotion.exit,
           transitionBuilder: (child, animation) => FadeTransition(
             opacity: animation,
-            child: SlideTransition(
-              position:
-                  Tween<Offset>(begin: const Offset(0.15, 0), end: Offset.zero)
-                      .animate(animation),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.85, end: 1).animate(animation),
               child: child,
             ),
           ),
-          child: _searching
-              ? TextField(
-                  key: const ValueKey('header-search-field'),
-                  controller: _searchController,
-                  focusNode: _searchFocus,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: _submitSearch,
-                  onTapOutside: (_) => _closeSearch(),
-                  style: TextStyle(
-                      fontSize: 15, color: context.enclavd.textPrimary),
-                  cursorColor: context.enclavd.link,
-                  decoration: InputDecoration(
-                    hintText: 'Search posts, people, comments...',
-                    hintStyle: TextStyle(
-                        color: context.enclavd.textSecondary, fontSize: 15),
-                    isDense: true,
-                    // Bar look: subtle fill, close X inside the field.
-                    filled: true,
-                    fillColor: Theme.of(context).brightness == Brightness.light
-                        ? const Color(0x0F111827) // gray-900/[0.06]
-                        : Colors.white.withValues(alpha: 0.08),
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
-                    ),
-                    suffixIcon: IconButton(
-                      onPressed: _closeSearch,
-                      tooltip: 'Close search',
-                      icon: FaIcon(FontAwesomeIcons.xmark,
-                          size: 16,
-                          color:
-                              Theme.of(context).brightness == Brightness.light
-                                  ? context.enclavd.textSecondary
-                                  : Colors.white),
-                    ),
-                  ),
+          child: isFeed
+              ? FloatingActionButton(
+                  key: const ValueKey('compose-fab'),
+                  onPressed: _openComposer,
+                  backgroundColor: context.enclavd.primaryButton,
+                  foregroundColor: context.enclavd.primaryButtonText,
+                  tooltip: 'Create post',
+                  child: const FaIcon(FontAwesomeIcons.pen, size: 20),
                 )
-              : const BrandLogo(height: 22, key: ValueKey('header-logo')),
+              : const SizedBox.shrink(key: ValueKey('no-compose-fab')),
         ),
-        actions: [
-          // Search button expands into the inline field above.
-          if (!_searching)
-            IconButton(
-              icon: FaIcon(FontAwesomeIcons.magnifyingGlass,
-                  size: 20, color: context.enclavd.textSecondary),
-              tooltip: 'Search',
-              onPressed: _openSearch,
-            ),
-          // Bell notifications link (red unread badge, 99+ capped).
-          if (AppConfig.enableNotifications) ...[
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                IconButton(
-                  icon: FaIcon(FontAwesomeIcons.bell,
-                      size: 22, color: context.enclavd.textSecondary),
-                  tooltip: 'Notifications',
-                  onPressed: _openNotifications,
-                ),
-                if (_notifUnread > 0)
-                  Positioned(
-                    top: 2,
-                    right: 2,
-                    child: Container(
-                      height: 16, // h-4 w-4
-                      constraints: const BoxConstraints(minWidth: 16),
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFEF4444), // bg-red-500
-                        borderRadius: BorderRadius.all(Radius.circular(999)),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        _notifUnread > 99 ? '99+' : '$_notifUnread',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10, // text-[11px] at h-4
-                          height: 1,
-                        ),
-                      ),
+        // Bottom nav driven by the server's nav rules. The member's avatar is
+        // the final destination on the right and opens the profile in place.
+        bottomNavigationBar: AppNavBar(
+          destinations: [
+            for (final tab in tabs)
+              AppNavDestination(icon: _tabIconData(tab), label: tab.text),
+          ],
+          selectedIndex: _navIndex,
+          avatar: me != null
+              ? EnclavdAvatar(
+                  size: 30,
+                  url: me.avatarUrl(AppConfig.apiBaseUrl),
+                  rank: me.banned ? 'Blocked' : me.rank,
+                )
+              : Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: context.enclavd.cardSecondary,
+                  ),
+                  child: Center(
+                    child: FaIcon(
+                      FontAwesomeIcons.solidUser,
+                      size: 14,
+                      color: context.enclavd.textSecondary,
                     ),
                   ),
-              ],
-            ),
-          ],
-          // Paper-plane messages link (red unread badge, 99+ capped).
-          if (AppConfig.enableChat) ...[
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                IconButton(
-                  icon: FaIcon(FontAwesomeIcons.paperPlane,
-                      size: 22, color: context.enclavd.textSecondary),
-                  tooltip: 'Messages',
-                  onPressed: _openMessages,
                 ),
-                if (_unreadMessages > 0)
-                  Positioned(
-                    top: 2,
-                    right: 2,
-                    child: Container(
-                      height: 16, // h-4 w-4
-                      constraints: const BoxConstraints(minWidth: 16),
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFEF4444), // bg-red-500
-                        borderRadius: BorderRadius.all(Radius.circular(999)),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        _unreadMessages > 99 ? '99+' : '$_unreadMessages',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10, // text-[11px] at h-4
-                          height: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-      // The side menu opposite the logo (site's user-menu dropdown).
-      endDrawer: _services == null
-          ? null
-          : UserMenuDrawer(auth: _services!.auth, onSignOut: _logout),
-      // Tabs switch in place, keeping scroll positions; header, drawer and
-      // bottom nav stay common.
-      body: Column(
-        children: [
-          // Maintenance banner for allowed ranks.
-          if (_maintenance != null) _MaintenanceBanner(config: _maintenance!),
-          Expanded(
-            child: IndexedStack(
-              index: _navIndex,
-              children: [
-                for (final tab in tabs)
-                  switch (tab.url) {
-                    '' => RefreshIndicator(
-                        onRefresh: _refresh,
-                        color: context.enclavd.link,
-                        child: _buildBody(),
-                      ),
-                    'articles' => _articlesTabBuilt && _services != null
-                        ? ArticlesScreen(articles: _services!.articles)
-                        : const SizedBox.shrink(),
-                    'domain' => _domainsTabBuilt && _services != null
-                        ? DomainsScreen(
-                            domains: _services!.domains,
-                            social: _services!.social,
-                          )
-                        : const SizedBox.shrink(),
-                    'vote' => _votesTabBuilt && _services != null
-                        ? VotesScreen(votes: _services!.votes)
-                        : const SizedBox.shrink(),
-                    _ => const SizedBox.shrink(),
-                  },
-              ],
-            ),
-          ),
-        ],
-      ),
-      // The composer FAB is feed-only.
-      floatingActionButton: _navIndex < tabs.length && tabs[_navIndex].url == ''
-          ? FloatingActionButton(
-              onPressed: _openComposer,
-              backgroundColor: context.enclavd.primaryButton,
-              foregroundColor: context.enclavd.primaryButtonText,
-              tooltip: 'Create post',
-              child: const FaIcon(FontAwesomeIcons.pen, size: 20),
-            )
-          : null,
-      // Bottom nav driven by the server's nav rules.
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: context.enclavd.background,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        indicatorColor: context.enclavd.primaryButton.withValues(alpha: 0.35),
-        selectedIndex: _navIndex,
-        onDestinationSelected: (index) {
-          if (index < 0 || index >= tabs.length) return;
-          final url = tabs[index].url;
-          setState(() {
-            _navIndex = index;
-            if (url == 'articles') {
-              // First visit builds the body; the red dot clears here.
-              _articlesTabBuilt = true;
-              _hasNewArticles = false;
-            } else if (url == 'domain') {
-              // Built lazily on first visit, like the Updates tab.
-              _domainsTabBuilt = true;
-            } else if (url == 'vote') {
-              // Built lazily on first visit, like the other tabs.
-              _votesTabBuilt = true;
-            }
-          });
-          if (url == '') {
-            // Feed tab = home: jump to the top + refresh.
-            _jumpToTopAndRefresh();
-          }
-          // Tab switch = a pageview using the site's own paths.
-          trackScreen(url == '' ? '/feed' : '/$url');
-        },
-        destinations: [
-          for (final tab in tabs)
-            NavigationDestination(
-              icon: _tabIcon(tab, selected: false),
-              selectedIcon: _tabIcon(tab, selected: true),
-              label: tab.text,
-            ),
-        ],
+          profileLabel: me?.username ?? 'Profile',
+          profileColor: profileRankColor,
+          onProfileTap: () {
+            if (me != null) _selectProfileTab(tabs);
+          },
+          onDestinationSelected: (index) => _selectDestination(tabs, index),
+        ),
       ),
     );
   }
 
-  Widget _tabIcon(NavLink tab, {required bool selected}) {
+  void _selectDestination(List<NavLink> tabs, int index) {
+    if (index < 0 || index >= tabs.length) return;
+    final url = tabs[index].url;
+    final previous = _navIndex;
+    setState(() {
+      _navIndex = index;
+      if (url == 'domain') {
+        // Built lazily on first visit, like the votes tab.
+        _domainsTabBuilt = true;
+      } else if (url == 'vote') {
+        // Built lazily on first visit, like the other tabs.
+        _votesTabBuilt = true;
+      } else if (url == 'search') {
+        // The field takes focus as soon as the search tab opens.
+        _searchTabBuilt = true;
+      }
+    });
+    if (previous != index) {
+      // The incoming tab enters from the side it lives on.
+      _tabDirection = index > previous ? 1 : -1;
+      if (!AppMotion.reduced(context)) {
+        _tabTransition.forward(from: 0);
+      } else {
+        _tabTransition.value = 1;
+      }
+    }
+    if (url == '') {
+      // Feed tab = home: jump to the top + refresh silently.
+      _jumpToTopAndRefresh();
+    }
+    // Tab switch = a pageview using the site's own paths.
+    trackScreen(url == '' ? '/feed' : '/$url');
+  }
+
+  void _selectProfileTab(List<NavLink> tabs) {
+    final index = tabs.length;
+    final previous = _navIndex;
+    setState(() {
+      _navIndex = index;
+      _profileTabBuilt = true;
+    });
+    if (previous != index) {
+      _tabDirection = index > previous ? 1 : -1;
+      if (!AppMotion.reduced(context)) {
+        _tabTransition.forward(from: 0);
+      } else {
+        _tabTransition.value = 1;
+      }
+    }
+    trackScreen('/profile');
+  }
+
+  FaIconData _tabIconData(NavLink tab) {
     switch (tab.url) {
-      case 'articles':
-        return _updatesIcon(selected: selected);
       case 'domain':
-        return FaIcon(FontAwesomeIcons.globe,
-            color: selected
-                ? context.enclavd.link
-                : context.enclavd.textSecondary);
+        return FontAwesomeIcons.globe;
       case 'vote':
         // FA6 vote-yea glyph; the site's nav config carries no vote icon.
-        return FaIcon(FontAwesomeIcons.checkToSlot,
-            color: selected
-                ? context.enclavd.link
-                : context.enclavd.textSecondary);
+        return FontAwesomeIcons.checkToSlot;
+      case 'search':
+        return FontAwesomeIcons.magnifyingGlass;
       default: // '' = home, plus any future known page
-        return FaIcon(FontAwesomeIcons.barsStaggered,
-            color: selected
-                ? context.enclavd.link
-                : context.enclavd.textSecondary);
+        return FontAwesomeIcons.barsStaggered;
     }
-  }
-
-  Widget _updatesIcon({required bool selected}) {
-    final icon = FaIcon(
-      FontAwesomeIcons.newspaper,
-      color: selected ? context.enclavd.link : context.enclavd.textSecondary,
-    );
-    if (!_hasNewArticles) return icon;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        icon,
-        const Positioned(
-          top: -3,
-          right: -7,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Color(0xFFEF4444), // bg-red-500
-              shape: BoxShape.circle,
-            ),
-            child: SizedBox(width: 8, height: 8),
-          ),
-        ),
-      ],
-    );
   }
 
   Widget _buildBody() {
@@ -1206,7 +1277,7 @@ List<Post> feedAppendPosts(List<Post> current, List<Post> incoming) {
   final known = {for (final p in current) p.id};
   return [
     for (final p in incoming)
-      if (!known.contains(p.id)) p
+      if (!known.contains(p.id)) p,
   ];
 }
 
@@ -1326,8 +1397,11 @@ class _PersonalityTestBanner extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: Center(
-                child: FaIcon(FontAwesomeIcons.triangleExclamation,
-                    color: context.enclavd.warning, size: 21),
+                child: FaIcon(
+                  FontAwesomeIcons.triangleExclamation,
+                  color: context.enclavd.warning,
+                  size: 21,
+                ),
               ),
             ),
           ),
@@ -1343,9 +1417,10 @@ class _PersonalityTestBanner extends StatelessWidget {
             'recommendations and all restricted account features.',
             textAlign: TextAlign.center,
             style: TextStyle(
-                color: context.enclavd.textSecondary,
-                fontSize: 13,
-                height: 1.4),
+              color: context.enclavd.textSecondary,
+              fontSize: 13,
+              height: 1.4,
+            ),
           ),
           const SizedBox(height: 14),
           AppButton(
@@ -1394,7 +1469,9 @@ class _MaintenanceBanner extends StatelessWidget {
                 Text(
                   'The site is currently in maintenance mode.',
                   style: TextStyle(
-                      fontSize: 11.5, color: context.enclavd.textSecondary),
+                    fontSize: 11.5,
+                    color: context.enclavd.textSecondary,
+                  ),
                 ),
                 if (config.reason.isNotEmpty || config.estTime.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -1404,7 +1481,9 @@ class _MaintenanceBanner extends StatelessWidget {
                       if (config.estTime.isNotEmpty) 'Ends: ${config.estTime}',
                     ].join('  -  '),
                     style: TextStyle(
-                        fontSize: 11, color: context.enclavd.textSecondary),
+                      fontSize: 11,
+                      color: context.enclavd.textSecondary,
+                    ),
                   ),
                 ],
               ],

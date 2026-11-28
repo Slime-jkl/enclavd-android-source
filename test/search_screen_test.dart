@@ -7,7 +7,7 @@ import 'package:enclavd/api/search_service.dart';
 import 'package:enclavd/config/app_config.dart';
 import 'package:enclavd/screens/post_detail_screen.dart';
 import 'package:enclavd/screens/profile_screen.dart';
-import 'package:enclavd/screens/search_results_screen.dart';
+import 'package:enclavd/screens/search_screen.dart';
 import 'package:enclavd/services/sound_service.dart';
 import 'package:enclavd/theme/enclavd_theme.dart';
 import 'package:enclavd/widgets/rank_badge.dart';
@@ -94,10 +94,32 @@ void main() {
       {String query = 'things'}) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildEnclavdTheme(),
-      home: SearchResultsScreen(search: search, query: query),
+      home: SearchScreen(search: search),
     ));
     await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('search-field')), query);
+    // Let the 350ms typing pause fire and the fake result future resolve.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
   }
+
+  testWidgets('search icon is centred in the search bar', (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEnclavdTheme(),
+      home: SearchScreen(search: _FakeSearch()),
+    ));
+    await tester.pump();
+
+    final field = tester.getRect(find.byKey(const ValueKey('search-field')));
+    final icon = tester.getCenter(
+      find.byKey(const ValueKey('search-field-icon')),
+    );
+    expect(icon.dy, closeTo(field.center.dy, 0.5));
+    expect(icon.dx, closeTo(field.left + 21, 1));
+    expect(find.text('Search posts, people, comments...'), findsOneWidget);
+  });
 
   testWidgets('shimmers while the search is in flight', (tester) async {
     final search = _FakeSearch()..gate = Completer<void>();
@@ -114,7 +136,8 @@ void main() {
     expect(find.text('alice'), findsOneWidget);
   });
 
-  testWidgets('groups results into Members / Posts / Comments with rank '
+  testWidgets(
+      'groups results into Members / Posts / Comments with rank '
       'colors and personality chips', (tester) async {
     final search = _FakeSearch()..results = [alice, bobPost, carolComment];
     await pumpResults(tester, search);
@@ -187,9 +210,11 @@ void main() {
     final failing = _FailingSearch();
     await tester.pumpWidget(MaterialApp(
       theme: buildEnclavdTheme(),
-      home: SearchResultsScreen(search: failing, query: 'x'),
+      home: SearchScreen(search: failing),
     ));
     await tester.pump();
+    await tester.enterText(find.byKey(const ValueKey('search-field')), 'x');
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(find.textContaining('Search failed'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);

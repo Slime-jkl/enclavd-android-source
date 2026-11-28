@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/enclavd_theme.dart';
+import 'app_feedback.dart';
 import 'expanded_tap_area.dart';
 
 /// A text-only action, e.g. "Forgot password?" or "Create an account".
@@ -24,12 +25,18 @@ class AppLinkButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onTap = onPressed == null
+        ? null
+        : () {
+            AppHaptics.tap();
+            onPressed!();
+          };
     return ExpandedTapArea(
-      onTap: onPressed,
+      onTap: onTap,
       horizontalPadding: 36,
       verticalPadding: 12,
       child: TextButton(
-        onPressed: onPressed,
+        onPressed: onTap,
         style: TextButton.styleFrom(
           foregroundColor: context.enclavd.link,
           minimumSize: const Size(0, 44),

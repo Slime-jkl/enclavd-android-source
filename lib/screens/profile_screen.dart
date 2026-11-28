@@ -41,9 +41,13 @@ import 'post_detail_screen.dart';
 import '../services/analytics_service.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.userId});
+  const ProfileScreen({super.key, required this.userId, this.embedded = false});
 
   final int userId;
+
+  /// Rendered as the profile destination inside the feed shell: the shared
+  /// app bar and bottom nav stay, so the screen supplies only its body.
+  final bool embedded;
 
   static const routeName = '/profile';
 
@@ -86,7 +90,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void initState() {
     super.initState();
-    trackScreen('/profile');
+    if (!widget.embedded) trackScreen('/profile');
     _scrollController.addListener(_onScroll);
     _tabs = TabController(length: 2, vsync: this);
     _tabs.addListener(_onTabChanged);
@@ -126,9 +130,8 @@ class _ProfileScreenState extends State<ProfileScreen>
       if (!mounted) return;
       setState(() {
         _profileLoading = false;
-        _profileError = e.status == 404
-            ? 'This member does not exist.'
-            : e.message;
+        _profileError =
+            e.status == 404 ? 'This member does not exist.' : e.message;
       });
       if (e.status == 401) {
         await _services.apiClient.clearSession();
@@ -558,15 +561,17 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   Widget build(BuildContext context) {
     final profile = _profile;
+    final body = RefreshIndicator(
+      onRefresh: _refresh,
+      color: context.enclavd.link,
+      child: _buildBody(profile),
+    );
+    if (widget.embedded) return body;
     return Scaffold(
       // The profile header already names the member and carries Follow, so
       // the bar keeps only the shared back chevron.
       appBar: AppBar(),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        color: context.enclavd.link,
-        child: _buildBody(profile),
-      ),
+      body: body,
     );
   }
 
@@ -1006,9 +1011,8 @@ class _ProfileHeader extends StatelessWidget {
                           child: Row(
                             children: [
                               InkWell(
-                                onTap: profile.isBlocked
-                                    ? null
-                                    : onFollowersTap,
+                                onTap:
+                                    profile.isBlocked ? null : onFollowersTap,
                                 borderRadius: BorderRadius.circular(6),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -1046,9 +1050,8 @@ class _ProfileHeader extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                               InkWell(
-                                onTap: profile.isBlocked
-                                    ? null
-                                    : onFollowingTap,
+                                onTap:
+                                    profile.isBlocked ? null : onFollowingTap,
                                 borderRadius: BorderRadius.circular(6),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -1596,8 +1599,7 @@ class _AboutPanel extends StatelessWidget {
     final flag = location == null ? null : _flagEmoji(location.countryCode);
     final locationPlace = location?.displayText ?? '';
     final locationVisible = profile.privacyLocation && locationPlace.isNotEmpty;
-    final genderVisible =
-        profile.privacyGender &&
+    final genderVisible = profile.privacyGender &&
         (profile.gender == 'MALE' || profile.gender == 'FEMALE');
     final birthdayVisible =
         profile.privacyBirthday && (profile.birthdate ?? '').isNotEmpty;
@@ -1624,12 +1626,12 @@ class _AboutPanel extends StatelessWidget {
                       label: 'Location',
                       child: profile.privacyLocation
                           ? (locationVisible
-                                ? Text(
-                                    flag == null
-                                        ? locationPlace
-                                        : '$flag $locationPlace',
-                                  )
-                                : const Text('Not set'))
+                              ? Text(
+                                  flag == null
+                                      ? locationPlace
+                                      : '$flag $locationPlace',
+                                )
+                              : const Text('Not set'))
                           : const _RedactedBadge(),
                     ),
                   ],
@@ -2059,20 +2061,18 @@ class _PersonalityCompareCardState extends State<_PersonalityCompareCard>
     final theirType = widget.memberType.isNotEmpty
         ? widget.memberType
         : widget.compat.theirType;
-    final viewerColor =
-        context.enclavd.personalityColor(viewerType) ??
+    final viewerColor = context.enclavd.personalityColor(viewerType) ??
         context.enclavd.textSecondary;
-    final memberColor =
-        context.enclavd.personalityColor(theirType) ??
+    final memberColor = context.enclavd.personalityColor(theirType) ??
         context.enclavd.textSecondary;
     final percentage = widget.compat.percentage;
     final bandColor = percentage == null
         ? context.enclavd.textSecondary
         : percentage >= 70
-        ? const Color(0xFF22C55E)
-        : percentage >= 40
-        ? const Color(0xFFEAB308)
-        : const Color(0xFFEF4444);
+            ? const Color(0xFF22C55E)
+            : percentage >= 40
+                ? const Color(0xFFEAB308)
+                : const Color(0xFFEF4444);
     final differentTypes = viewerType != theirType;
 
     final strengths = <String>[
@@ -2837,8 +2837,8 @@ InlineSpan _highlightTypes(
     final color = code == viewerType
         ? viewerColor
         : code == memberType
-        ? memberColor
-        : null;
+            ? memberColor
+            : null;
     spans.add(
       TextSpan(
         text: code,
@@ -2954,8 +2954,8 @@ class _TagsSheetState extends State<_TagsSheet> {
     final names = _followed.keys.toList()
       ..sort(
         (a, b) => (_followed[a] ?? '').toLowerCase().compareTo(
-          (_followed[b] ?? '').toLowerCase(),
-        ),
+              (_followed[b] ?? '').toLowerCase(),
+            ),
       );
     return AppSheet(
       heightFactor: 0.78,
@@ -2997,77 +2997,79 @@ class _TagsSheetState extends State<_TagsSheet> {
           Flexible(
             child: searching
                 ? (_results.isEmpty && !_searching
-                      ? Text(
-                          'No hashtags found.',
+                    ? Text(
+                        'No hashtags found.',
+                        style: TextStyle(
+                          color: context.enclavd.textSecondary,
+                          fontSize: 13,
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: _results.length,
+                        itemBuilder: (context, index) {
+                          final tag = _results[index];
+                          final following = _followed.containsKey(tag.id);
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('#${tag.tagName}'),
+                            trailing: _busy.contains(tag.id)
+                                ? const AppSpinner(size: 16)
+                                : Text(
+                                    following ? 'Following' : 'Follow',
+                                    style: TextStyle(
+                                      color: following
+                                          ? context.enclavd.textSecondary
+                                          : context.enclavd.link,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                            onTap: () => _toggle(tag.id, tag.tagName),
+                          );
+                        },
+                      ))
+                : (names.isEmpty
+                    ? Center(
+                        child: Text(
+                          isOwn
+                              ? 'You are not following any hashtags yet.'
+                              : 'This user is not following any hashtags yet.',
+                          textAlign: TextAlign.center,
                           style: TextStyle(
                             color: context.enclavd.textSecondary,
                             fontSize: 13,
                           ),
-                        )
-                      : ListView.builder(
-                          itemCount: _results.length,
-                          itemBuilder: (context, index) {
-                            final tag = _results[index];
-                            final following = _followed.containsKey(tag.id);
-                            return ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              title: Text('#${tag.tagName}'),
-                              trailing: _busy.contains(tag.id)
-                                  ? const AppSpinner(size: 16)
-                                  : Text(
-                                      following ? 'Following' : 'Follow',
-                                      style: TextStyle(
-                                        color: following
-                                            ? context.enclavd.textSecondary
-                                            : context.enclavd.link,
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                              onTap: () => _toggle(tag.id, tag.tagName),
-                            );
-                          },
-                        ))
-                : (names.isEmpty
-                      ? Center(
-                          child: Text(
-                            isOwn ? 'You are not following any hashtags yet.' : 'This user is not following any hashtags yet.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: context.enclavd.textSecondary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        )
-                      : SingleChildScrollView(
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final id in names)
-                                _TagChip(
-                                  label: '#${_followed[id]}',
-                                  busy: _busy.contains(id),
-                                  onTap: isOwn
-                                      ? () => _toggle(id, _followed[id]!)
-                                      : () {
-                                          Navigator.of(context).pop();
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => HashtagScreen(
-                                                tag: _followed[id]!,
-                                              ),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final id in names)
+                              _TagChip(
+                                label: '#${_followed[id]}',
+                                busy: _busy.contains(id),
+                                onTap: isOwn
+                                    ? () => _toggle(id, _followed[id]!)
+                                    : () {
+                                        Navigator.of(context).pop();
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => HashtagScreen(
+                                              tag: _followed[id]!,
                                             ),
-                                          );
-                                        },
-                                  trailing: isOwn
-                                      ? FontAwesomeIcons.xmark
-                                      : FontAwesomeIcons.chevronRight,
-                                ),
-                            ],
-                          ),
-                        )),
+                                          ),
+                                        );
+                                      },
+                                trailing: isOwn
+                                    ? FontAwesomeIcons.xmark
+                                    : FontAwesomeIcons.chevronRight,
+                              ),
+                          ],
+                        ),
+                      )),
           ),
         ],
       ),
@@ -3514,9 +3516,8 @@ class _FollowButton extends StatelessWidget {
     return AppButton(
       label: label,
       icon: following ? FontAwesomeIcons.userCheck : FontAwesomeIcons.userPlus,
-      variant: following
-          ? AppButtonVariant.secondary
-          : AppButtonVariant.primary,
+      variant:
+          following ? AppButtonVariant.secondary : AppButtonVariant.primary,
       loading: busy,
       onPressed: busy ? null : onPressed,
     );

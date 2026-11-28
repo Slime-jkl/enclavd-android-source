@@ -199,7 +199,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: _socialNotificationsEnabled!,
                       onChanged: _toggleSocialNotifications,
                       activeTrackColor: context.enclavd.primaryButton,
-                      secondary: FaIcon(FontAwesomeIcons.bell,
+                      secondary: FaIcon(FontAwesomeIcons.solidBell,
                           color: context.enclavd.link, size: 18),
                       title: const Text('Notification alerts'),
                       subtitle: const Text(
