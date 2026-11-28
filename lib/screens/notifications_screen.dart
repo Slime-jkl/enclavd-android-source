@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -7,17 +8,21 @@ import '../api/messages_service.dart'; // parseDbTime (DB UTC wall-clock)
 import '../api/notifications_service.dart';
 import '../config/app_config.dart';
 import '../main.dart'; // AppServices (tap routing needs the session)
+import '../services/analytics_service.dart';
 import '../services/realtime_service.dart';
 import '../services/social_notifications.dart';
 import '../theme/enclavd_theme.dart';
-import '../widgets/error_view.dart';
 import '../utils/html_entities.dart';
 import '../widgets/enclavd_avatar.dart';
+import '../widgets/enclavd_image.dart';
+import '../widgets/shimmer.dart';
+import '../widgets/ui/app_empty_state.dart';
+import '../widgets/ui/app_loading.dart';
+import '../widgets/ui/app_motion.dart';
 import 'comments_screen.dart';
 import 'domain_thread_screen.dart';
 import 'post_detail_screen.dart';
 import 'profile_screen.dart';
-import '../services/analytics_service.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({
@@ -79,6 +84,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     try {
       final page = await widget.notifications.fetch();
       if (!mounted) return;
+      final loaded = _items;
+      if (silent && loaded != null) {
+        // A live notice must slot in on top without resetting the pages,
+        // the scroll position or the paging cursor.
+        final known = loaded.map((n) => n.id).toSet();
+        final fresh = page.items.where((n) => !known.contains(n.id)).toList();
+        if (fresh.isEmpty) return;
+        setState(() => _items = [...fresh, ...loaded]);
+        unawaited(widget.notifications.markAllRead());
+        unawaited(SocialNotifications.instance?.clearTray(fresh));
+        return;
+      }
       setState(() {
         _items = page.items;
         _lastId = page.lastId;
@@ -92,7 +109,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       unawaited(SocialNotifications.instance?.clearTray(page.items));
     } catch (e) {
       if (!mounted || silent) return;
-      setState(() => _error = 'Could not load notifications.');
+      if (_items == null) {
+        setState(() => _error = 'Check your connection and try again.');
+      } else {
+        // A failed pull-to-refresh keeps the list already on screen.
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not refresh notifications.'),
+        ));
+      }
     }
   }
 
@@ -160,71 +184,221 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final unread = _items?.where((n) => !n.read).length ?? 0;
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
-      body: SafeArea(child: _buildBody()),
+      appBar: AppBar(
+        toolbarHeight: 52,
+        titleSpacing: 0,
+        scrolledUnderElevation: 0,
+        title: Text(
+          'Notifications',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          if (unread > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: _UnreadPill(count: unread),
+            ),
+        ],
+      ),
+      body: SafeArea(child: _buildBody(palette)),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(EnclavdPalette palette) {
     if (_error != null) {
-      return ErrorView(message: _error!, onRetry: _load);
+      return RefreshIndicator(
+        color: palette.link,
+        backgroundColor: palette.card,
+        onRefresh: () => _load(),
+        child: _centeredScrollable(
+          AppEmptyState(
+            icon: FontAwesomeIcons.triangleExclamation,
+            title: 'Could not load notifications',
+            message: _error,
+            actionLabel: 'Try again',
+            onAction: () => _load(),
+            compact: true,
+          ),
+        ),
+      );
     }
     final items = _items;
     if (items == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5)),
-        ),
+      return ListView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 8, bottom: 16),
+        itemCount: 6,
+        itemBuilder: (_, __) => const _NotificationSkeleton(),
       );
     }
     if (items.isEmpty) {
-      // Site empty state: fa-bell-slash + "No notifications yet".
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FaIcon(FontAwesomeIcons.bellSlash,
-                color: context.enclavd.textSecondary, size: 28),
-            const SizedBox(height: 10),
-            Text('No notifications yet',
-                style: TextStyle(color: context.enclavd.textSecondary)),
-          ],
+      return RefreshIndicator(
+        color: palette.link,
+        backgroundColor: palette.card,
+        onRefresh: () => _load(),
+        child: _centeredScrollable(
+          const AppEmptyState(
+            icon: FontAwesomeIcons.solidBellSlash,
+            title: 'No notifications yet',
+            message:
+                'Likes, comments, mentions and new followers will show up here.',
+          ),
         ),
       );
     }
+    final entries = _groupedEntries(items);
+    final tail = _hasMore || _loadingMore ? 1 : 0;
+    final footer = !_hasMore && items.length >= 20 ? 1 : 0;
     return RefreshIndicator(
+      color: palette.link,
+      backgroundColor: palette.card,
       onRefresh: () => _load(),
-      child: ListView.separated(
+      child: ListView.builder(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        // One extra slot while older pages remain: a loading row.
-        itemCount: items.length + (_hasMore ? 1 : 0),
-        separatorBuilder: (_, __) => const SizedBox(height: 2),
+        padding: const EdgeInsets.only(top: 2, bottom: 20),
+        // One extra slot while older pages remain, plus a quiet end marker
+        // once the member has heard it all.
+        itemCount: entries.length + tail + footer,
         itemBuilder: (context, index) {
-          if (index >= items.length) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 14),
-              child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+          if (index < entries.length) {
+            final entry = entries[index];
+            if (entry is String) return _SectionHeader(label: entry);
+            final n = entry as AppNotification;
+            return _RowEntrance(
+              key: ValueKey('notification-${n.id}'),
+              index: index,
+              child: _NotificationRow(
+                notification: n,
+                onTap: () => _openNotification(n),
               ),
             );
           }
-          final n = items[index];
-          return _NotificationRow(
-            notification: n,
-            onTap: () => _openNotification(n),
+          if (index == entries.length && tail == 1) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: _loadingMore
+                    ? const AppSpinner(size: 16)
+                    : const SizedBox(height: 20),
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: 8),
+            child: Center(
+              child: Text(
+                'No older notifications',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
           );
         },
+      ),
+    );
+  }
+
+  /// Flat list of day labels and rows so paging can append without a
+  /// nested-list rebuild.
+  List<Object> _groupedEntries(List<AppNotification> items) {
+    final out = <Object>[];
+    String? current;
+    for (final n in items) {
+      final label = _dayLabel(n.createdAt);
+      if (label != current) {
+        out.add(label);
+        current = label;
+      }
+      out.add(n);
+    }
+    return out;
+  }
+
+  String _dayLabel(String dbUtc) {
+    final time = parseDbTime(dbUtc)?.toLocal();
+    if (time == null) return 'Earlier';
+    final now = DateTime.now();
+    final day = DateTime(time.year, time.month, time.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final days = today.difference(day).inDays;
+    if (days <= 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    if (days < 7) return 'This week';
+    if (days < 30) return 'This month';
+    return 'Earlier';
+  }
+
+  /// Centers a state inside a viewport-sized scroller so pull-to-refresh
+  /// still works when there is nothing to scroll.
+  Widget _centeredScrollable(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(child: child),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UnreadPill extends StatelessWidget {
+  const _UnreadPill({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.link.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        count > 99 ? '99+ new' : '$count new',
+        style: TextStyle(
+          color: palette.link,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      child: Text(
+        label.toUpperCase(),
+        style: TextStyle(
+          color: context.enclavd.textSecondary,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 1.1,
+        ),
       ),
     );
   }
@@ -238,154 +412,213 @@ class _NotificationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.enclavd;
     final n = notification;
     final unread = !n.read;
     // Fixed accent colors step one tone darker on light so they keep
     // contrast on white cards.
     final light = Theme.of(context).brightness == Brightness.light;
-    final (icon, iconColor) = switch (n.contentType) {
-      'post-like' => (FontAwesomeIcons.heart, context.enclavd.likeActive),
+    final (icon, iconColor, typeLabel) = switch (n.contentType) {
+      'post-like' => (FontAwesomeIcons.solidHeart, palette.likeActive, 'Like'),
       'post-super-like' => (
           FontAwesomeIcons.fire,
-          light ? const Color(0xFFEA580C) : const Color(0xFFFB923C)
+          light ? const Color(0xFFEA580C) : const Color(0xFFFB923C),
+          'Super like',
         ),
-      'post-comment' => (FontAwesomeIcons.comment, context.enclavd.link),
+      'post-comment' => (
+          FontAwesomeIcons.solidComment,
+          palette.link,
+          'Comment',
+        ),
       'post-activity' => (
-          FontAwesomeIcons.comments,
-          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA)
+          FontAwesomeIcons.solidComments,
+          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA),
+          'Comment activity',
         ),
       'comment-reply' => (
           FontAwesomeIcons.reply,
-          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA)
+          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA),
+          'Reply',
         ),
       'comment-mention' => (
           FontAwesomeIcons.at,
-          light ? const Color(0xFF9333EA) : const Color(0xFFC084FC)
+          light ? const Color(0xFF9333EA) : const Color(0xFFC084FC),
+          'Mention',
         ),
       'follow' => (
           FontAwesomeIcons.userPlus,
-          light ? const Color(0xFF059669) : const Color(0xFF34D399)
+          light ? const Color(0xFF059669) : const Color(0xFF34D399),
+          'Follow',
         ),
       'user-management' => (
           FontAwesomeIcons.shieldHalved,
-          light ? const Color(0xFFD97706) : const Color(0xFFFACC15)
+          light ? const Color(0xFFD97706) : const Color(0xFFFACC15),
+          'Account',
         ),
       'warning' => (
           FontAwesomeIcons.triangleExclamation,
-          light ? const Color(0xFFD97706) : const Color(0xFFFBBF24)
+          light ? const Color(0xFFD97706) : const Color(0xFFFBBF24),
+          'Warning',
         ),
       'announcement' => (
           FontAwesomeIcons.bullhorn,
-          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA)
+          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA),
+          'Announcement',
         ),
       'post-domain' => (
           FontAwesomeIcons.diagramProject,
-          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA)
+          light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA),
+          'Domain post',
         ),
-      _ => (FontAwesomeIcons.bell, context.enclavd.textSecondary),
+      _ => (FontAwesomeIcons.solidBell, palette.textSecondary, 'Notification'),
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: Material(
-        color: unread
-            ? const Color(0x1A3B82F6) // site: bg-blue-500/10
-            : context.enclavd.card,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
+    final preview = _previewText(n);
+    final imageUrl = n.previewImageUrl(AppConfig.apiBaseUrl);
+    final hasPreview =
+        n.isPostAttached && (preview.isNotEmpty || imageUrl != null);
+    final tappable = n.tapTarget != NotificationTarget.none;
+    final relative = _relative(n.createdAt);
+
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          EnclavdAvatar(
+            size: 40,
+            url: n.avatarUrl(AppConfig.apiBaseUrl),
+            rank: n.fromUserRank,
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                EnclavdAvatar(
-                  size: 40,
-                  url: n.avatarUrl(AppConfig.apiBaseUrl),
-                  rank: n.fromUserRank,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // The type icon LEADS the message; the avatar stays
+                    // bare (no corner badge). Full glyphs only.
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1.5),
+                      child: FaIcon(icon, size: 14, color: iconColor),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        n.message,
+                        style: TextStyle(
+                          color: unread
+                              ? palette.textPrimary
+                              : palette.textSecondary,
+                          fontWeight:
+                              unread ? FontWeight.w600 : FontWeight.w400,
+                          fontSize: 14,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1.5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          // The type icon LEADS the message; the avatar
-                          // stays bare (no corner badge).
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: FaIcon(icon, size: 13, color: iconColor),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              n.message,
-                              style: TextStyle(
-                                color: unread
-                                    ? context.enclavd.textPrimary
-                                    : context.enclavd.textSecondary,
-                                fontWeight:
-                                    unread ? FontWeight.w600 : FontWeight.w400,
-                                fontSize: 14,
+                          if (unread) ...[
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: palette.link,
+                                shape: BoxShape.circle,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
+                            const SizedBox(width: 5),
+                          ],
                           Text(
-                            _relative(n.createdAt),
+                            relative,
                             style: TextStyle(
-                                fontSize: 11,
-                                color: context.enclavd.textSecondary),
+                              fontSize: 11,
+                              color: palette.textSecondary,
+                            ),
                           ),
                         ],
                       ),
-                      if (n.isPostAttached && _preview(n).isNotEmpty)
-                        Container(
-                          margin: const EdgeInsets.only(top: 6),
-                          padding: const EdgeInsets.all(8),
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            color: context.enclavd.cardSecondary,
-                            borderRadius: BorderRadius.circular(8),
+                    ),
+                  ],
+                ),
+                if (hasPreview) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: palette.cardSecondary,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (imageUrl != null) ...[
+                          EnclavdImage(
+                            imageUrl,
+                            width: 44,
+                            height: 44,
+                            placeholderHeight: 44,
+                            borderRadius: BorderRadius.circular(7),
                           ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
                           child: Text(
-                            '"${_preview(n)}"',
+                            '"$preview"',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                                fontSize: 12,
-                                color: context.enclavd.textSecondary),
-                          ),
-                        ),
-                      if (unread) ...[
-                        const SizedBox(height: 6),
-                        // Small unread dot on top of the tinted row.
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: context.enclavd.link,
-                            shape: BoxShape.circle,
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                              height: 1.35,
+                            ),
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
+        ],
+      ),
+    );
+
+    final card = Material(
+      color: unread ? palette.link.withValues(alpha: 0.09) : palette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: unread ? palette.link.withValues(alpha: 0.28) : palette.border,
         ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: tappable ? onTap : null, child: content),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Semantics(
+        container: true,
+        button: tappable,
+        onTap: tappable ? onTap : null,
+        label: '${unread ? 'Unread. ' : ''}${n.message}. $relative. $typeLabel',
+        child: ExcludeSemantics(child: card),
       ),
     );
   }
 
-  String _preview(AppNotification n) {
-    final decoded = decodeHtmlEntities(n.postPreviewContent).trim();
-    if (decoded.isEmpty) return '';
-    return decoded.length > 50 ? '${decoded.substring(0, 50)}...' : decoded;
+  String _previewText(AppNotification n) {
+    return decodeHtmlEntities(n.postPreviewContent)
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   String _relative(String dbUtc) {
@@ -398,5 +631,107 @@ class _NotificationRow extends StatelessWidget {
     if (diff.inDays < 30) return '${diff.inDays}d';
     if (diff.inDays < 365) return '${diff.inDays ~/ 30}m';
     return '${diff.inDays ~/ 365}y';
+  }
+}
+
+/// Fades and lifts each row in, so opening the drawer reads as a list
+/// arriving instead of a screen swap. Reduced-motion platforms get the
+/// final frame immediately.
+class _RowEntrance extends StatefulWidget {
+  const _RowEntrance({super.key, required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<_RowEntrance> createState() => _RowEntranceState();
+}
+
+class _RowEntranceState extends State<_RowEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    final delay = Duration(milliseconds: 28 * math.min(widget.index, 8));
+    final total = AppMotion.normal + delay;
+    final start = delay.inMilliseconds / total.inMilliseconds;
+    _controller = AnimationController(vsync: this, duration: total)..forward();
+    final curved = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(start, 1, curve: AppMotion.enter),
+    );
+    _opacity = curved;
+    _slide = Tween<Offset>(
+      begin: const Offset(0, 0.05),
+      end: Offset.zero,
+    ).animate(curved);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppMotion.reduced(context)) return widget.child;
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(position: _slide, child: widget.child),
+    );
+  }
+}
+
+/// Placeholder row shaped like the final card, so the list does not jump
+/// when notifications land.
+class _NotificationSkeleton extends StatelessWidget {
+  const _NotificationSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: palette.card,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: palette.border),
+        ),
+        child: const Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShimmerBox(width: 40, height: 40, shape: BoxShape.circle),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ShimmerBox(width: 14, height: 14, borderRadius: 4),
+                      SizedBox(width: 7),
+                      Expanded(
+                        child: ShimmerBox(width: double.infinity, height: 13),
+                      ),
+                      SizedBox(width: 8),
+                      ShimmerBox(width: 22, height: 10),
+                    ],
+                  ),
+                  SizedBox(height: 9),
+                  ShimmerBox(width: 150, height: 13),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -1,7 +1,11 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../widgets/ui/app_feedback.dart';
+import '../widgets/ui/app_motion.dart';
 
 /// Design tokens for one brightness, ported 1:1 from the website's
 /// Tailwind tokens (public_html/input.css + config/ranks.php +
@@ -289,6 +293,57 @@ class ThemePrefs {
   }
 }
 
+/// The app's page transition: a short horizontal settle that matches the
+/// motion used inside screens, instead of the platform defaults (which are
+/// slower and differ between Android and iOS).
+class AppPageTransitionsBuilder extends PageTransitionsBuilder {
+  const AppPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => AppMotion.normal;
+
+  @override
+  Duration get reverseTransitionDuration => AppMotion.fast;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final incoming = CurvedAnimation(
+      parent: animation,
+      curve: AppMotion.enter,
+      reverseCurve: AppMotion.exit,
+    );
+    final outgoing = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: AppMotion.enter,
+      reverseCurve: AppMotion.exit,
+    );
+    return SlideTransition(
+      // The covered page steps back a little instead of sitting still, which
+      // makes the stack feel physical at short durations.
+      position: Tween<Offset>(
+        begin: Offset.zero,
+        end: const Offset(-0.05, 0),
+      ).animate(outgoing),
+      child: FadeTransition(
+        opacity: incoming,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.06, 0),
+            end: Offset.zero,
+          ).animate(incoming),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Builds the theme for one brightness. `buildEnclavdTheme()` (no args)
 /// keeps meaning "the dark design" for tests and callers that predate the
 /// light mode.
@@ -298,6 +353,19 @@ ThemeData buildEnclavdTheme({bool light = false}) {
     brightness: light ? Brightness.light : Brightness.dark,
     scaffoldBackgroundColor: pal.background,
     fontFamily: 'Montserrat',
+    // Every Material-backed press gets the same short tick as AppButton.
+    splashFactory: const HapticSplashFactory(),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: AppPageTransitionsBuilder(),
+        // Keep the platform's interactive back-swipe where users expect it.
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: AppPageTransitionsBuilder(),
+        TargetPlatform.linux: AppPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: AppPageTransitionsBuilder(),
+      },
+    ),
     colorScheme: light
         ? const ColorScheme.light(
             // White label on the deeper blue-600 fill; scheme-primary
