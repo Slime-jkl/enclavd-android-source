@@ -10,47 +10,88 @@ class RankBadge extends StatelessWidget {
   static const Map<String, _RankBadgeStyle> _styles = {
     // badge_bg / badge_border / badge_text / icon (config/ranks.php).
     'SysOp': _RankBadgeStyle(
-      bg: Color(0xFF7E22CE), // bg-purple-700
-      border: Color(0xFFA855F7), // border-purple-500
-      text: Color(0xFF030712), // text-gray-950
+      label: 'SysOp',
+      bg: Color(0xFF3B0764), // bg-purple-950
+      border: Color(0xFF9333EA), // border-purple-600
+      text: Color(0xFFE9D5FF), // text-purple-200
       icon: FontAwesomeIcons.code, // fa-code
     ),
     'Admin': _RankBadgeStyle(
-      bg: Color(0xFFDC2626), // bg-red-600
-      border: Color(0xFFEF4444), // border-red-500
-      text: Color(0xFF030712),
+      label: 'Admin',
+      bg: Color(0xFF581C87), // bg-purple-900
+      border: Color(0xFF9333EA), // border-purple-600
+      text: Color(0xFFE9D5FF), // text-purple-200
       icon: FontAwesomeIcons.shieldHalved, // fa-shield-alt (FA6 name)
     ),
     'Officer': _RankBadgeStyle(
-      bg: Color(0xFF2563EB), // bg-blue-600
-      border: Color(0xFF3B82F6), // border-blue-500
-      text: Color(0xFF030712),
+      label: 'Officer',
+      bg: Color(0xFF581C87), // bg-purple-900
+      border: Color(0xFF7E22CE), // border-purple-700
+      text: Color(0xFFD8B4FE), // text-purple-300
       icon: FontAwesomeIcons.gavel, // fa-gavel
     ),
     'Founding Member': _RankBadgeStyle(
-      bg: Color(0xFFCA8A04), // bg-yellow-600
-      border: Color(0xFFEAB308), // border-yellow-500
-      text: Color(0xFF030712),
+      label: 'Founding Member',
+      bg: Color(0xFF111827), // bg-gray-900
+      border: Color(0xFF374151), // border-gray-700
+      text: Color(0xFFF3F4F6), // text-gray-100
       icon: FontAwesomeIcons.crown, // fa-crown
     ),
-    'Labcoat': _RankBadgeStyle(
-      bg: Color(0x4DD1D5DB), // bg-gray-300/30
-      border: Color(0x66D1D5DB), // border-gray-300/40
-      text: Color(0xFF030712),
-      icon: FontAwesomeIcons.flask, // fa-flask
+    'Custodian': _RankBadgeStyle(
+      label: 'Custodian',
+      bg: Color(0xFF581C87), // bg-purple-900
+      border: Color(0xFF9333EA), // border-purple-600
+      text: Color(0xFFE9D5FF), // text-purple-200
+      icon: FontAwesomeIcons.userShield, // fa-user-shield
     ),
-    'Member': _RankBadgeStyle(
-      // The site's gray-950 pill disappears against the card; lift it one
-      // step so every rank reads as the same filled chip.
+    'Apex': _RankBadgeStyle(
+      label: 'Apex',
+      bg: Color(0xFF030712), // bg-gray-950
+      border: Color(0xFF1F2937), // border-gray-800
+      text: Color(0xFFFFFFFF), // text-white
+      icon: FontAwesomeIcons.gem, // fa-gem
+    ),
+    'Pillar': _RankBadgeStyle(
+      label: 'Pillar',
+      bg: Color(0xFF111827), // bg-gray-900
+      border: Color(0xFF1F2937), // border-gray-800
+      text: Color(0xFFF3F4F6), // text-gray-100
+      icon: FontAwesomeIcons.monument, // fa-monument
+    ),
+    'Sage': _RankBadgeStyle(
+      label: 'Sage',
       bg: Color(0xFF1F2937), // bg-gray-800
       border: Color(0xFF374151), // border-gray-700
-      text: Color(0xFFD1D5DB), // text-gray-300
+      text: Color(0xFFF3F4F6), // text-gray-100
+      icon: FontAwesomeIcons.featherPointed, // fa-feather-alt
+    ),
+    'Member': _RankBadgeStyle(
+      label: 'Member',
+      bg: Color(0xFF374151), // bg-gray-700
+      border: Color(0xFF4B5563), // border-gray-600
+      text: Color(0xFFF3F4F6), // text-gray-100
       icon: FontAwesomeIcons.user, // fa-user
     ),
+    'Newcomer': _RankBadgeStyle(
+      label: 'Newcomer',
+      bg: Color(0xFF4B5563), // bg-gray-600
+      border: Color(0xFF6B7280), // border-gray-500
+      text: Color(0xFFF3F4F6), // text-gray-100
+      icon: FontAwesomeIcons.seedling, // fa-seedling
+    ),
+    'Obsolete': _RankBadgeStyle(
+      label: 'Obsolete',
+      bg: Color(0xFF030712), // bg-gray-950
+      border: Color(0xFF1F2937), // border-gray-800
+      text: Color(0xFF4B5563), // text-gray-600
+      icon: FontAwesomeIcons.skullCrossbones, // fa-skull-crossbones
+    ),
     'Blocked': _RankBadgeStyle(
-      bg: Color(0xFF171717), // neutral-900
-      border: Color(0xFF404040), // neutral-700
-      text: Color(0xFFA3A3A3), // neutral-400
+      // The site relabels Blocked as "Barred" on the badge.
+      label: 'Barred',
+      bg: Color(0xFF030712), // bg-gray-950
+      border: Color(0xFF1F2937), // border-gray-800
+      text: Color(0xFF4B5563), // text-gray-600
       icon: FontAwesomeIcons.ban, // fa-ban
     ),
   };
@@ -76,7 +117,7 @@ class RankBadge extends StatelessWidget {
           FaIcon(style.icon, size: 9, color: style.text),
           const SizedBox(width: 3),
           Text(
-            rank,
+            style.label,
             style: TextStyle(
               fontSize: 10,
               height: 1,
@@ -92,12 +133,14 @@ class RankBadge extends StatelessWidget {
 
 class _RankBadgeStyle {
   const _RankBadgeStyle({
+    required this.label,
     required this.bg,
     required this.border,
     required this.text,
     required this.icon,
   });
 
+  final String label;
   final Color bg;
   final Color border;
   final Color text;

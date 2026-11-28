@@ -1237,7 +1237,7 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
     final blocked = reply.isBlocked;
     final nameColor = blocked
         ? context.enclavd.rankName('Blocked')
-        : context.enclavd.rankNameFromCss(reply.nameColor);
+        : context.enclavd.rankNameFor(reply.rank, reply.nameColor);
     final card = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onLongPress: reply.isOwner

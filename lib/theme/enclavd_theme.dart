@@ -80,13 +80,20 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     warning: Color(0xFFFACC15), // yellow-400
     error: Color(0xFFF87171), // red-400
     rankNameColors: {
-      'SysOp': Color(0xFFC084FC), // purple-400
-      'Admin': Color(0xFFF87171), // red-400
-      'Officer': Color(0xFF60A5FA), // blue-400
-      'Founding Member': Color(0xFFFACC15), // yellow-400
-      'Labcoat': Color(0xFFFFFFFF), // white
+      // Staff ranks use the site's purple accent (name_color).
+      'SysOp': Color(0xFFE9D5FF), // purple-200
+      'Admin': Color(0xFFE9D5FF), // purple-200
+      'Officer': Color(0xFFD8B4FE), // purple-300
+      'Custodian': Color(0xFFD8B4FE), // purple-300
+      // Community ladder: a five-step gray intensity from Newcomer to Apex.
+      'Founding Member': Color(0xFFF3F4F6), // gray-100
+      'Apex': Color(0xFFFFFFFF), // white
+      'Pillar': Color(0xFFE5E7EB), // gray-200
+      'Sage': Color(0xFFD1D5DB), // gray-300
       'Member': Color(0xFF9CA3AF), // gray-400
-      'Blocked': Color(0xFF737373), // neutral-500 (line-through in CSS)
+      'Newcomer': Color(0xFF6B7280), // gray-500
+      'Obsolete': Color(0xFF4B5563), // gray-600 (line-through in CSS)
+      'Blocked': Color(0xFF4B5563), // gray-600 (line-through in CSS)
     },
     personalityGroupColors: {
       'NT': Color(0xFFC026D3), // fuchsia-600
@@ -116,13 +123,19 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     warning: Color(0xFFB45309), // amber-700
     error: Color(0xFFDC2626), // red-600
     rankNameColors: {
-      'SysOp': Color(0xFF9333EA), // purple-600
-      'Admin': Color(0xFFDC2626), // red-600
-      'Officer': Color(0xFF1D4ED8), // blue-700
-      'Founding Member': Color(0xFFB45309), // amber-700
-      'Labcoat': Color(0xFF374151), // gray-700
+      // Same ladder as dark, stepped down for contrast on gray-100 cards.
+      'SysOp': Color(0xFF7E22CE), // purple-700
+      'Admin': Color(0xFF7E22CE), // purple-700
+      'Officer': Color(0xFF6B21A8), // purple-800
+      'Custodian': Color(0xFF6B21A8), // purple-800
+      'Founding Member': Color(0xFF111827), // gray-900
+      'Apex': Color(0xFF030712), // gray-950
+      'Pillar': Color(0xFF111827), // gray-900
+      'Sage': Color(0xFF1F2937), // gray-800
       'Member': Color(0xFF4B5563), // gray-600
-      'Blocked': Color(0xFF525252), // neutral-600
+      'Newcomer': Color(0xFF6B7280), // gray-500
+      'Obsolete': Color(0xFF6B7280), // gray-500 (line-through in CSS)
+      'Blocked': Color(0xFF6B7280), // gray-500 (line-through in CSS)
     },
     personalityGroupColors: {
       'NT': Color(0xFFA21CAF), // fuchsia-700
@@ -142,29 +155,67 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
   Color rankName(String rank) =>
       rankNameColors[rank] ?? rankNameColors['Member']!;
 
-  /// Avatar ring color from config/ranks.php's avatar_border (the site uses
-  /// the rank's -500 shade, distinct from the name color).
-  Color rankAvatarBorder(String rank) => switch (rank) {
-        'SysOp' => const Color(0xFFA855F7), // purple-500
-        'Admin' => const Color(0xFFEF4444), // red-500
-        'Officer' => const Color(0xFF3B82F6), // blue-500
-        'Founding Member' => const Color(0xFFEAB308), // yellow-500
-        'Labcoat' => const Color(0xFF6B7280), // gray-500
-        'Obsolete' => const Color(0xFF374151), // gray-700
-        'Blocked' => const Color(0xFF262626), // neutral-800
-        _ => const Color(0xFF4B5563), // gray-600 (Member)
-      };
+  /// Resolves an author's rank color, preferring the raw `rank` field and
+  /// falling back to the Tailwind `name_color` class for older payloads.
+  Color rankNameFor(String rank, String cssClass) =>
+      rank.isEmpty ? rankNameFromCss(cssClass) : rankName(rank);
 
-  /// Maps the server's Tailwind name_color class to our palette. Banned
-  /// authors come through as `text-neutral-500 line-through ...`.
+  /// Avatar ring color from config/ranks.php's avatar_border, distinct from
+  /// the name color. The site ships the ladder's -500/-600 shades on dark;
+  /// light cards need the slightly darker ladder so the ring stays visible.
+  Color rankAvatarBorder(String rank) {
+    if (isLight) {
+      return switch (rank) {
+        'SysOp' ||
+        'Admin' ||
+        'Custodian' =>
+          const Color(0xFF9333EA), // purple-600
+        'Officer' => const Color(0xFF7E22CE), // purple-700
+        'Founding Member' => const Color(0xFF6B7280), // gray-500
+        'Apex' => const Color(0xFF374151), // gray-700
+        'Pillar' => const Color(0xFF4B5563), // gray-600
+        'Sage' => const Color(0xFF9CA3AF), // gray-400
+        'Newcomer' => const Color(0xFF9CA3AF), // gray-400
+        'Obsolete' || 'Blocked' => const Color(0xFFD1D5DB), // gray-300
+        _ => const Color(0xFF9CA3AF), // gray-400 (Member)
+      };
+    }
+    return switch (rank) {
+      'SysOp' ||
+      'Admin' ||
+      'Custodian' =>
+        const Color(0xFFA855F7), // purple-500
+      'Officer' => const Color(0xFF7E22CE), // purple-700
+      'Founding Member' => const Color(0xFF9CA3AF), // gray-400
+      'Apex' => const Color(0x80FFFFFF), // white/50
+      'Pillar' => const Color(0xFF6B7280), // gray-500
+      'Sage' => const Color(0xFF4B5563), // gray-600
+      'Newcomer' => const Color(0xFF374151), // gray-700
+      'Obsolete' || 'Blocked' => const Color(0xFF1F2937), // gray-800
+      _ => const Color(0xFF4B5563), // gray-600 (Member)
+    };
+  }
+
+  /// Maps the server's Tailwind name_color class to our palette. Prefer the
+  /// raw `rank` field; this is the fallback for older payloads. Banned
+  /// authors come through as `text-gray-600 line-through ...`.
   Color rankNameFromCss(String cssClass) {
+    if (cssClass.contains('line-through')) return rankName('Blocked');
+    if (cssClass.contains('purple-300')) return rankName('Officer');
     if (cssClass.contains('purple')) return rankName('SysOp');
+    if (cssClass.contains('white')) return rankName('Apex');
+    if (cssClass.contains('gray-100')) return rankName('Founding Member');
+    if (cssClass.contains('gray-200')) return rankName('Pillar');
+    if (cssClass.contains('gray-300')) return rankName('Sage');
+    if (cssClass.contains('gray-500')) return rankName('Newcomer');
+    if (cssClass.contains('gray-600')) return rankName('Obsolete');
+    if (cssClass.contains('gray') || cssClass.contains('neutral')) {
+      return rankName('Member');
+    }
+    // Legacy classes from before the rank ladder rework.
     if (cssClass.contains('red')) return rankName('Admin');
     if (cssClass.contains('blue')) return rankName('Officer');
     if (cssClass.contains('yellow')) return rankName('Founding Member');
-    if (cssClass.contains('neutral') || cssClass.contains('line-through')) {
-      return rankName('Blocked');
-    }
     return rankName('Member');
   }
 

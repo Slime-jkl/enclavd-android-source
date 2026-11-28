@@ -51,7 +51,7 @@ class _CommentOwnerMenu extends StatelessWidget {
     final blocked = comment.isBlocked;
     final nameColor = blocked
         ? palette.rankName('Blocked')
-        : palette.rankNameFromCss(comment.nameColor);
+        : palette.rankNameFor(comment.rank, comment.nameColor);
 
     return Stack(
       children: [
