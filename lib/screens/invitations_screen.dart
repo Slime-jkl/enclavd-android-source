@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -7,6 +9,7 @@ import '../api/invitations_service.dart';
 import '../main.dart';
 import '../theme/enclavd_theme.dart';
 import '../widgets/error_view.dart';
+import '../widgets/ui/app_button.dart';
 import '../services/analytics_service.dart';
 
 class InvitationsScreen extends StatefulWidget {
@@ -184,23 +187,14 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
         children: [
           // Members can create codes even with no invite balance, as on
           // the website; the count is only a label when one is available.
-          FilledButton.icon(
-            onPressed: _creating ? null : _create,
-            icon: _creating
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : const FaIcon(FontAwesomeIcons.bolt, size: 15),
-            label: Text(list.inviteCount > 0
+          AppButton(
+            label: list.inviteCount > 0
                 ? 'Create Invite (${list.inviteCount} left)'
-                : 'Create Invite'),
-            style: FilledButton.styleFrom(
-              backgroundColor: context.enclavd.primaryButton,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-            ),
+                : 'Create Invite',
+            icon: FontAwesomeIcons.bolt,
+            expand: true,
+            loading: _creating,
+            onPressed: _creating ? null : _create,
           ),
           const SizedBox(height: 14),
           if (list.items.isEmpty)
@@ -208,6 +202,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
           else
             for (final invite in list.items) ...[
               _InviteCard(
+                key: ValueKey(invite.id),
                 invite: invite,
                 onCopy: () => _copy(invite.code),
                 onDelete: invite.deletable ? () => _delete(invite) : null,
@@ -220,8 +215,9 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
   }
 }
 
-class _InviteCard extends StatelessWidget {
+class _InviteCard extends StatefulWidget {
   const _InviteCard({
+    super.key,
     required this.invite,
     required this.onCopy,
     required this.onDelete,
@@ -232,14 +228,25 @@ class _InviteCard extends StatelessWidget {
   final VoidCallback? onDelete;
 
   @override
+  State<_InviteCard> createState() => _InviteCardState();
+}
+
+class _InviteCardState extends State<_InviteCard> {
+  /// Codes are generated secrets, so they stay blurred until the owner asks
+  /// to see them. Copying works while hidden and does not reveal them.
+  bool _revealed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final invite = widget.invite;
     final statusColor = switch (invite.status) {
-      'accepted' => const Color(0xFF4ADE80), // green-400
-      'expired' => const Color(0xFFF87171), // red-400
+      'accepted' => context.enclavd.link,
+      'expired' => context.enclavd.error,
       _ => context.enclavd.warning, // pending
     };
     return Container(
       padding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: context.enclavd.card,
         borderRadius: BorderRadius.circular(14),
@@ -253,43 +260,52 @@ class _InviteCard extends StatelessWidget {
               // The site's code chip (secondaryCardColor + mono).
               Expanded(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  padding: const EdgeInsets.only(left: 12, right: 2),
                   decoration: BoxDecoration(
                     color: context.enclavd.cardSecondary,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
-                    invite.code,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
-                      color: context.enclavd.textPrimary,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: _codeText(context, invite.code),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => setState(() => _revealed = !_revealed),
+                        icon: FaIcon(
+                          _revealed
+                              ? FontAwesomeIcons.solidEyeSlash
+                              : FontAwesomeIcons.solidEye,
+                          size: 13,
+                          color: context.enclavd.textSecondary,
+                        ),
+                        tooltip: _revealed ? 'Hide code' : 'Show code',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 32, minHeight: 32),
+                      ),
+                    ],
                   ),
                 ),
               ),
               IconButton(
-                onPressed: onCopy,
-                icon: FaIcon(FontAwesomeIcons.copy,
+                onPressed: widget.onCopy,
+                icon: FaIcon(FontAwesomeIcons.solidCopy,
                     size: 14, color: context.enclavd.link),
                 tooltip: 'Copy code',
                 visualDensity: VisualDensity.compact,
               ),
-              if (onDelete != null)
-                IconButton(
-                  onPressed: onDelete,
-                  icon: FaIcon(FontAwesomeIcons.trashCan,
-                      size: 14, color: context.enclavd.likeActive),
-                  tooltip: 'Delete',
-                  visualDensity: VisualDensity.compact,
-                ),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              _StatusChip(status: invite.status, color: statusColor),
+              _StatusLabel(status: invite.status, color: statusColor),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -299,33 +315,68 @@ class _InviteCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              // Kept on the footer row, well away from Copy, so a mis-tap
+              // cannot delete an invite while trying to copy its code.
+              if (widget.onDelete != null)
+                IconButton(
+                  onPressed: widget.onDelete,
+                  icon: FaIcon(FontAwesomeIcons.solidTrashCan,
+                      size: 14, color: context.enclavd.likeActive),
+                  tooltip: 'Delete',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 32),
+                ),
             ],
           ),
         ],
       ),
     );
   }
+
+  Widget _codeText(BuildContext context, String code) {
+    Widget text = Text(
+      code,
+      maxLines: 1,
+      style: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 13,
+        color: context.enclavd.textPrimary,
+      ),
+    );
+    if (_revealed) return text;
+
+    // Blur the glyphs themselves (not an overlay) so the code cannot be read
+    // while hidden; screen readers get a neutral label instead of the code.
+    return Semantics(
+      label: 'Invitation code hidden',
+      child: ExcludeSemantics(
+        child: ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+          child: text,
+        ),
+      ),
+    );
+  }
 }
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status, required this.color});
+class _StatusLabel extends StatelessWidget {
+  const _StatusLabel({required this.status, required this.color});
 
   final String status;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.45)),
-      ),
-      child: Text(
-        status[0].toUpperCase() + status.substring(1),
-        style:
-            TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+    final label =
+        status.isEmpty ? status : status[0].toUpperCase() + status.substring(1);
+    return Text(
+      label,
+      style: TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+        color: color,
       ),
     );
   }

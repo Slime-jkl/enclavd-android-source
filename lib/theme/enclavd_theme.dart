@@ -507,6 +507,22 @@ ThemeData buildEnclavdTheme({bool light = false}) {
       color: pal.divider,
       thickness: 1,
     ),
+    // Toasts are app surfaces too: dark rounded bar with a hairline border
+    // instead of Material's light inverse-surface default.
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: pal.cardSecondary,
+      contentTextStyle: base.textTheme.bodyMedium?.copyWith(
+        color: pal.textPrimary,
+        fontSize: 13.5,
+      ),
+      actionTextColor: pal.link,
+      behavior: SnackBarBehavior.floating,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: pal.border),
+      ),
+    ),
     textTheme: base.textTheme.apply(
       bodyColor: pal.textPrimary,
       displayColor: pal.textPrimary,
