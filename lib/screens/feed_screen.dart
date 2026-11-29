@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../api/articles_service.dart';
 import '../api/auth_service.dart';
 import '../api/feed_service.dart';
+import '../api/feedback_service.dart';
 import '../api/site_config_service.dart';
 import '../api/social_service.dart';
 import '../config/app_config.dart';
@@ -22,19 +23,19 @@ import '../utils/post_list.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/enclavd_avatar.dart';
 import '../widgets/error_view.dart';
+import '../widgets/feedback_carousel.dart';
 import '../widgets/post_card.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/suggestion_row.dart';
-import '../widgets/ui/app_button.dart';
 import '../widgets/ui/app_empty_state.dart';
 import '../widgets/ui/app_motion.dart';
 import '../widgets/ui/app_nav_bar.dart';
-import '../widgets/ui/app_surface.dart';
 import '../widgets/user_menu_drawer.dart';
 import 'compose_screen.dart';
 import 'articles_screen.dart';
 import 'ban_screen.dart';
 import 'domains_screen.dart';
+import 'feedback_screen.dart';
 import 'login_screen.dart';
 import 'maintenance_screen.dart';
 import 'messages_screen.dart';
@@ -74,6 +75,9 @@ class _FeedScreenState extends State<FeedScreen>
   // Follow suggestions row (horizontal cards above the feed).
   List<SuggestedUser> _suggestions = [];
   int? _suggestionsBusyId;
+
+  // Targeted feedback banners + the personality-test alert carousel.
+  FeedbackBannerList? _feedback;
 
   // New-posts pill
 
@@ -165,6 +169,7 @@ class _FeedScreenState extends State<FeedScreen>
     _loadMe();
     _loadFirst();
     _loadSuggestions();
+    _loadFeedback();
     _loadUnread();
     _loadNotifUnread();
     _loadNav();
@@ -233,6 +238,7 @@ class _FeedScreenState extends State<FeedScreen>
     _loadUnread();
     _loadNotifUnread();
     _checkNewArticles();
+    _loadFeedback();
     // Mid-session ban gate (web parity).
     _loadMe();
   }
@@ -300,7 +306,53 @@ class _FeedScreenState extends State<FeedScreen>
     if (services == null) return;
     final completed = await Navigator.of(context)
         .push<bool>(MaterialPageRoute(builder: (_) => const TestScreen()));
-    if (completed == true && mounted) _loadMe();
+    if (completed == true && mounted) {
+      _loadMe();
+      _loadFeedback();
+    }
+  }
+
+  Future<void> _loadFeedback() async {
+    final services = _services;
+    if (services == null) return;
+    try {
+      final list = await services.feedback.fetchBanners();
+      if (!mounted) return;
+      setState(() => _feedback = list);
+    } catch (_) {
+      // Non-fatal: the personality alert still has its local fallback.
+    }
+  }
+
+  Future<void> _openFeedback(FeedbackBanner form) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => FeedbackScreen(formId: form.id)),
+    );
+    if (mounted) _loadFeedback();
+  }
+
+  Future<void> _dismissFeedback(FeedbackBanner form) async {
+    final services = _services;
+    if (services == null) return;
+    try {
+      await services.feedback.dismiss(form.id);
+      if (!mounted) return;
+      final current = _feedback;
+      if (current == null) return;
+      setState(() {
+        _feedback = FeedbackBannerList(
+          personalityTestRequired: current.personalityTestRequired,
+          forms: [
+            for (final item in current.forms)
+              if (item.id != form.id) item,
+          ],
+        );
+      });
+    } on ApiException catch (e) {
+      if (mounted) _toast(e.message);
+    } catch (_) {
+      if (mounted) _toast('Could not dismiss this survey.');
+    }
   }
 
   void _openProfile(int userId) {
@@ -575,6 +627,7 @@ class _FeedScreenState extends State<FeedScreen>
       // Fresh suggestions alongside the fresh feed (server cache may have
       // been invalidated by follows elsewhere).
       unawaited(_loadSuggestions());
+      unawaited(_loadFeedback());
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1198,7 +1251,9 @@ class _FeedScreenState extends State<FeedScreen>
       );
     }
     final suggestionsOffset = _suggestions.isNotEmpty ? 1 : 0;
-    final bannerOffset = suggestionsOffset + (_showTestBanner ? 1 : 0);
+    final feedbackForms = _feedback?.forms ?? const <FeedbackBanner>[];
+    final hasCarousel = _showTestBanner || feedbackForms.isNotEmpty;
+    final bannerOffset = suggestionsOffset + (hasCarousel ? 1 : 0);
     return Stack(
       children: [
         ListView.builder(
@@ -1215,8 +1270,14 @@ class _FeedScreenState extends State<FeedScreen>
                 onFollow: _followSuggestion,
               );
             }
-            if (_showTestBanner && index == suggestionsOffset) {
-              return _PersonalityTestBanner(onTakeTest: _openPersonalityTest);
+            if (hasCarousel && index == suggestionsOffset) {
+              return FeedbackCarousel(
+                forms: feedbackForms,
+                showPersonalityAlert: _showTestBanner,
+                onTakeTest: _openPersonalityTest,
+                onOpenForm: _openFeedback,
+                onDismiss: _dismissFeedback,
+              );
             }
             final postIndex = index - bannerOffset;
             if (postIndex >= _posts.length) {
@@ -1369,67 +1430,6 @@ class _NewPostsPill extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PersonalityTestBanner extends StatelessWidget {
-  const _PersonalityTestBanner({required this.onTakeTest});
-
-  final VoidCallback onTakeTest;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppSurface(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(16),
-      radius: 12,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: context.enclavd.warning.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: FaIcon(
-                  FontAwesomeIcons.triangleExclamation,
-                  color: context.enclavd.warning,
-                  size: 21,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Your profile is incomplete',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'Complete the personality test to unlock personalized '
-            'recommendations and all restricted account features.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: context.enclavd.textSecondary,
-              fontSize: 13,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 14),
-          AppButton(
-            label: 'Take personality test',
-            onPressed: onTakeTest,
-            icon: FontAwesomeIcons.clipboardCheck,
-            expand: true,
-          ),
-        ],
       ),
     );
   }

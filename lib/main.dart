@@ -14,6 +14,7 @@ import 'api/auth_service.dart';
 import 'api/diary_service.dart';
 import 'api/domains_service.dart';
 import 'api/feed_service.dart';
+import 'api/feedback_service.dart';
 import 'api/invitations_service.dart';
 import 'api/messages_service.dart';
 import 'api/notifications_service.dart';
@@ -155,6 +156,7 @@ class AppServices {
     this.apiClient,
     this.auth,
     this.feed,
+    this.feedback,
     this.social,
     this.profile,
     this.posts,
@@ -180,6 +182,7 @@ class AppServices {
   final ApiClient apiClient;
   final AuthService auth;
   final FeedService feed;
+  final FeedbackService feedback;
   final SocialService social;
   final ProfileService profile;
   final PostsService posts;
@@ -253,6 +256,7 @@ class AppServices {
       api,
       auth,
       FeedService(api),
+      FeedbackService(api),
       SocialService(api),
       ProfileService(api),
       PostsService(api),
