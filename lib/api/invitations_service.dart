@@ -63,7 +63,7 @@ class InvitationsService {
     );
   }
 
-  /// Creates a 30-day invite (deducts one from the user's count).
+  /// Creates a 30-day invite even with no invite balance (no deduction).
   Future<InvitationCreated> create() async {
     final json =
         await _api.postJson('/api/v1/invitations', {'action': 'create'});

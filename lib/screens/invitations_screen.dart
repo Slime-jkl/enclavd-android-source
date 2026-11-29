@@ -182,42 +182,26 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          // Create row: the site's button only exists with invites left.
-          if (list.inviteCount > 0)
-            FilledButton.icon(
-              onPressed: _creating ? null : _create,
-              icon: _creating
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const FaIcon(FontAwesomeIcons.bolt, size: 15),
-              label: Text('Create Invite (${list.inviteCount} left)'),
-              style: FilledButton.styleFrom(
-                backgroundColor: context.enclavd.primaryButton,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-              ),
+          // Members can create codes even with no invite balance, as on
+          // the website; the count is only a label when one is available.
+          FilledButton.icon(
+            onPressed: _creating ? null : _create,
+            icon: _creating
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const FaIcon(FontAwesomeIcons.bolt, size: 15),
+            label: Text(list.inviteCount > 0
+                ? 'Create Invite (${list.inviteCount} left)'
+                : 'Create Invite'),
+            style: FilledButton.styleFrom(
+              backgroundColor: context.enclavd.primaryButton,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
             ),
-          if (list.inviteCount == 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  FaIcon(FontAwesomeIcons.triangleExclamation,
-                      size: 14, color: context.enclavd.warning),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      "You don't have any invites available",
-                      style: TextStyle(
-                          color: context.enclavd.warning, fontSize: 13),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          ),
           const SizedBox(height: 14),
           if (list.items.isEmpty)
             const _EmptyState()

@@ -11,9 +11,24 @@ class _FakeInvitations extends InvitationsService {
             store: _NoopStore(), apiBaseUrl: 'https://example.com'));
 
   final InvitationList? data;
+  int createCalls = 0;
 
   @override
   Future<InvitationList> list() async => data!;
+
+  @override
+  Future<InvitationCreated> create() async {
+    createCalls++;
+    return const InvitationCreated(
+      inviteCount: 0,
+      item: Invitation(
+        id: 99,
+        code: 'newcodeatzerobalance',
+        status: 'pending',
+        validUntil: '2026-12-29 12:00:00',
+      ),
+    );
+  }
 }
 
 class _NoopStore implements SessionStore {
@@ -66,20 +81,26 @@ void main() {
     expect(find.byTooltip('Delete'), findsOneWidget);
   });
 
-  testWidgets('empty state + no-invites warning', (tester) async {
+  testWidgets('can create an invite with zero balance', (tester) async {
+    final fake = _FakeInvitations(
+      data: const InvitationList(inviteCount: 0, items: []),
+    );
     await tester.pumpWidget(MaterialApp(
       theme: buildEnclavdTheme(),
-      home: InvitationsScreen(
-        invitations: _FakeInvitations(
-          data: const InvitationList(inviteCount: 0, items: []),
-        ),
-      ),
+      home: InvitationsScreen(invitations: fake),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('No Active Invitations'), findsOneWidget);
-    expect(find.text("You don't have any invites available"), findsOneWidget);
-    expect(find.textContaining('Create Invite'), findsNothing);
+    expect(find.text("You don't have any invites available"), findsNothing);
+    expect(find.text('Create Invite'), findsOneWidget);
+
+    await tester.tap(find.text('Create Invite'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(fake.createCalls, 1);
+    expect(find.text('newcodeatzerobalance'), findsOneWidget);
   });
 }

@@ -109,6 +109,8 @@ void main() {
       await scrollDrawerToBottom(tester);
       expect(find.text('Test Results'), findsNothing,
           reason: 'Test Results entry removed at the user request');
+      expect(find.text('Rank'), findsOneWidget,
+          reason: 'the ranks page is reachable from the community menu');
       expect(find.text('Invitations'), findsOneWidget);
       expect(find.text('Legal'), findsOneWidget);
       expect(find.text('Report an issue'), findsOneWidget);
