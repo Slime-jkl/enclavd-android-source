@@ -76,37 +76,6 @@ class _RanksScreenState extends State<RanksScreen> {
     final next = status?.progress?.next;
     if (status == null || next == null || _rankingUp) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: context.enclavd.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: context.enclavd.border),
-        ),
-        title: Text('Rank up to $next?'),
-        content: Text(
-          'This cannot be undone.',
-          style: TextStyle(color: context.enclavd.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: context.enclavd.primaryButton,
-              foregroundColor: context.enclavd.primaryButtonText,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Rank up'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
     setState(() => _rankingUp = true);
     try {
       final updated = await _ranks.rankUp();
@@ -243,29 +212,14 @@ class _CurrentRankCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 2,
-                      children: [
-                        Text(
-                          'YOUR RANK',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        if (status.progress != null)
-                          Text(
-                            '${rank.name} of Enclavd',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                      ],
+                    Text(
+                      'YOUR RANK',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1,
+                        color: palette.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(

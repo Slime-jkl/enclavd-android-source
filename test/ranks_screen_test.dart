@@ -108,7 +108,6 @@ void main() {
     await _pump(tester, RanksScreen(ranks: _FakeRanks(_status())));
 
     expect(find.text('YOUR RANK'), findsOneWidget);
-    expect(find.text('Member of Enclavd'), findsOneWidget);
     expect(find.text('A member of the community.'), findsOneWidget);
     expect(find.text('1,284'), findsOneWidget);
     expect(find.text('4 months'), findsOneWidget);
@@ -128,7 +127,7 @@ void main() {
     expect(button.onPressed, isNull, reason: 'locked until every task is met');
   });
 
-  testWidgets('confirms, ranks up and shows the new rank', (tester) async {
+  testWidgets('ranks up immediately and shows the new rank', (tester) async {
     final fake = _FakeRanks(
       _status(allMet: true),
       promoted: const RankStatus(
@@ -165,14 +164,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Rank up'));
     await tester.pump();
-    expect(find.text('Rank up to Sage?'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Rank up'));
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(fake.rankUpCalls, 1);
-    expect(find.text('Sage of Enclavd'), findsOneWidget);
+    expect(find.text('Rank up to Sage?'), findsNothing);
+    expect(find.text('Sage'), findsWidgets);
     expect(find.textContaining('Congratulations - you ranked up to Sage'),
         findsOneWidget);
   });
