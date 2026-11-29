@@ -96,6 +96,10 @@ class RankBadge extends StatelessWidget {
     ),
   };
 
+  /// The rank's Font Awesome glyph, shared by the badge and the ranks page.
+  static FaIconData iconFor(String rank) =>
+      (_styles[rank] ?? _styles['Member']!).icon;
+
   @override
   Widget build(BuildContext context) {
     final style = _styles[rank] ?? _styles['Member']!;

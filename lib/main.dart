@@ -21,6 +21,7 @@ import 'api/personality_test_service.dart';
 import 'api/personality_service.dart';
 import 'api/posts_service.dart';
 import 'api/profile_service.dart';
+import 'api/ranks_service.dart';
 import 'api/reports_service.dart';
 import 'api/results_service.dart';
 import 'api/search_service.dart';
@@ -173,6 +174,7 @@ class AppServices {
     this.votes,
     this.diary,
     this.activity,
+    this.ranks,
   );
 
   final ApiClient apiClient;
@@ -197,6 +199,7 @@ class AppServices {
   final VotesService votes;
   final DiaryService diary;
   final ActivityService activity;
+  final RanksService ranks;
 
   /// The most recently created container - the one the app is actively
   /// using. Singletons must resolve against THIS: on a cold start the
@@ -269,6 +272,7 @@ class AppServices {
       VotesService(api),
       DiaryService(api),
       ActivityService(api),
+      RanksService(api),
     );
     current = services;
     // Background push: resolve the best transport for this build/device

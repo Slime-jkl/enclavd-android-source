@@ -10,6 +10,7 @@ import '../screens/invitations_screen.dart';
 import '../screens/legal_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/quote_settings_screen.dart';
+import '../screens/ranks_screen.dart';
 import '../screens/report_issue_screen.dart';
 import '../screens/settings_screen.dart';
 import '../theme/enclavd_theme.dart';
@@ -107,6 +108,11 @@ class _UserMenuDrawerState extends State<UserMenuDrawer> {
                   onTap: () => _push(const DiaryScreen()),
                 ),
                 const _SectionLabel('Community'),
+                _MenuItem(
+                  icon: FontAwesomeIcons.medal,
+                  label: 'Rank',
+                  onTap: () => _push(const RanksScreen()),
+                ),
                 _MenuItem(
                   icon: FontAwesomeIcons.ticket,
                   label: 'Invitations',
