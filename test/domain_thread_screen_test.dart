@@ -232,7 +232,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('The OP of the thread'), findsOneWidget);
-    expect(find.text('2 Replies'), findsOneWidget);
+    expect(find.text('2 REPLIES'), findsOneWidget);
     expect(find.text('First reply'), findsOneWidget);
     expect(find.text('Second reply'), findsOneWidget);
     expect(find.text('#1'), findsOneWidget);
@@ -331,7 +331,7 @@ void main() {
     expect(social.sent, ['My new reply']);
     expect(find.text('My new reply'), findsOneWidget);
     // 2 replies on the post -> the header bumps to 3.
-    expect(find.text('3 Replies'), findsOneWidget);
+    expect(find.text('3 REPLIES'), findsOneWidget);
   });
 
   testWidgets('empty replies show the forum empty state', (tester) async {
@@ -675,7 +675,7 @@ void main() {
     expect(find.text('Reply 1'), findsOneWidget);
   });
 
-  testWidgets('OP is a forum card: rank badge, large avatar, no PostCard',
+  testWidgets('OP is a thread article: compact avatar, no PostCard',
       (tester) async {
     final social = _FakeSocial(replies: [_reply(1, 'First reply')]);
     await tester.pumpWidget(wrap(DomainThreadScreen(
@@ -686,29 +686,33 @@ void main() {
     )));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // The OP is NOT a feed PostCard; it's the forum card.
+    // The OP is NOT a feed PostCard; it's a flat thread article.
     expect(find.byType(PostCard), findsNothing);
     expect(find.text('SysOp'), findsOneWidget);
     expect(find.text('Member'), findsOneWidget);
-    // Rank badge sits ABOVE the username on both the OP and every
-    // reply card (the two-line identity block they share).
+    // Identity, rank and age share one compact line on both the OP and
+    // replies; the old two-line badge-over-name stack is gone.
     expect(
-        tester.getTopLeft(find.text('SysOp')).dy <
-            tester.getTopLeft(find.text('Developer')).dy,
+        (tester.getTopLeft(find.text('SysOp')).dy -
+                    tester.getTopLeft(find.text('Developer')).dy)
+                .abs() <=
+            12,
         isTrue,
-        reason: 'OP rank badge above its username');
+        reason: 'OP rank badge shares the username line');
     expect(
-        tester.getTopLeft(find.text('Member')).dy <
-            tester.getTopLeft(find.text('Someone')).dy,
+        (tester.getTopLeft(find.text('Member')).dy -
+                    tester.getTopLeft(find.text('Someone')).dy)
+                .abs() <=
+            12,
         isTrue,
-        reason: 'reply rank badge above its username');
+        reason: 'reply rank badge shares the username line');
     EnclavdAvatar avatarOf(String urlPart) =>
         tester.widget<EnclavdAvatar>(find.byWidgetPredicate(
             (w) => w is EnclavdAvatar && w.url.contains(urlPart)));
-    expect(avatarOf('dev.png').size, 54, reason: 'OP avatar is forum-large');
-    expect(avatarOf('x.png').size, 48, reason: 'reply avatar is forum-large');
+    expect(avatarOf('dev.png').size, 42, reason: 'OP avatar is compact');
+    expect(avatarOf('x.png').size, 36, reason: 'reply avatar is compact');
     expect(avatarOf('dev.png').square, isTrue,
-        reason: 'forum avatars are squared with rounded corners');
+        reason: 'forum avatars stay squared');
     expect(avatarOf('x.png').square, isTrue);
   });
 
@@ -755,7 +759,8 @@ void main() {
         reason: 'reply warnings start right of the username');
   });
 
-  testWidgets('reply body starts under the avatar; time rides the rank line',
+  testWidgets(
+      'reply body keeps the username column; time rides the identity line',
       (tester) async {
     final social = _FakeSocial(replies: [_reply(1, 'First reply')]);
     await tester.pumpWidget(wrap(DomainThreadScreen(
@@ -766,36 +771,39 @@ void main() {
     )));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // Body text starts at the card's left edge (under the avatar), not
-    // indented under the username column.
+    // The avatar owns a narrow gutter; body and identity share the column
+    // to its right.
     final avatarLeft = tester
         .getTopLeft(find.byWidgetPredicate(
             (w) => w is EnclavdAvatar && w.url.contains('x.png')))
         .dx;
+    final name = tester.getTopLeft(find.text('Someone'));
     final body = tester.getTopLeft(find.text('First reply'));
-    expect((body.dx - avatarLeft).abs() < 1.0, isTrue,
-        reason: 'reply body spans the card under the avatar');
+    expect(body.dx > avatarLeft + 30, isTrue,
+        reason: 'reply body sits in the column beside the avatar');
+    expect((body.dx - name.dx).abs() < 1.0, isTrue,
+        reason: 'reply body aligns with the username');
 
-    // Reply time: on the rank badge line, above the username, near the
-    // card's right edge.
+    // Reply time shares the single identity line, near the right edge.
     final time = tester.getTopLeft(find.text('5m'));
     final badge = tester.getTopLeft(find.text('Member'));
-    final name = tester.getTopLeft(find.text('Someone'));
     expect((time.dy - badge.dy).abs() <= 12, isTrue,
         reason: 'reply time shares the rank badge line');
-    expect(time.dy < name.dy - 8, isTrue,
-        reason: 'reply time is above the username');
-    expect(time.dx > 600, isTrue, reason: 'reply time sits top-right');
+    expect((time.dy - name.dy).abs() <= 12, isTrue,
+        reason: 'reply time shares the username line');
+    expect(time.dx > tester.getTopRight(find.text('Someone')).dx, isTrue,
+        reason: 'reply time sits at the end of the identity line');
 
-    // The OP card follows the same layout.
+    // The OP follows the same one-line identity layout.
     final opTime = tester.getTopLeft(find.text(relativeTime(_opCreatedAt)));
     final opBadge = tester.getTopLeft(find.text('SysOp'));
     final opName = tester.getTopLeft(find.text('Developer'));
     expect((opTime.dy - opBadge.dy).abs() <= 12, isTrue,
         reason: 'OP time shares the rank badge line');
-    expect(opTime.dy < opName.dy - 8, isTrue,
-        reason: 'OP time is above the username');
-    expect(opTime.dx > 600, isTrue, reason: 'OP time sits top-right');
+    expect((opTime.dy - opName.dy).abs() <= 12, isTrue,
+        reason: 'OP time shares the username line');
+    expect(opTime.dx > tester.getTopRight(find.text('Developer')).dx, isTrue,
+        reason: 'OP time sits at the end of the identity line');
   });
 
   testWidgets('reply on another reply quotes it in the composer and on send',
@@ -920,7 +928,7 @@ void main() {
     expect(find.text('#1'), findsOneWidget);
     expect(find.text('#2'), findsOneWidget);
     expect(find.text('#3'), findsOneWidget);
-    expect(find.text('3 Replies'), findsOneWidget);
+    expect(find.text('3 REPLIES'), findsOneWidget);
     expect(find.byType(ThreadElbow), findsNothing);
     expect(find.byType(RailDrop), findsNothing);
     final left = tester.getTopLeft(find.text('Root reply')).dx;
