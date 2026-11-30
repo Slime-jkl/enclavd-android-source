@@ -182,6 +182,26 @@ void main() {
         reason: 'the avatar is the only leading element again');
   });
 
+  testWidgets('a report reply leads with the report flag', (tester) async {
+    final notifications = _FakeNotifications()
+      ..answer = [
+        _bundle(14,
+            type: 'report-reply', message: 'alice replied to your report'),
+      ];
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEnclavdTheme(light: false),
+      home: NotificationsScreen(
+        notifications: notifications,
+        realtime: RealtimeService(_client()),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(findFa(FontAwesomeIcons.flag), findsOneWidget);
+  });
+
   testWidgets('reaching the bottom appends the next page', (tester) async {
     final notifications = _FakeNotifications()
       ..answer = [for (var i = 1; i <= 20; i++) _bundle(i)]

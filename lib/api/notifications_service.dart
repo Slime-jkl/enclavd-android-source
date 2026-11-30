@@ -2,7 +2,7 @@ import 'api_client.dart';
 
 /// The screen a tapped notification row opens. The screen itself resolves
 /// the comment to land on from the notice's own ids.
-enum NotificationTarget { none, profile, post, comments, thread }
+enum NotificationTarget { none, profile, post, comments, thread, report }
 
 /// One notification bundle from GET /api/v1/notifications?list=1.
 /// Post likes/comments group per (type, post) with the newest actor +
@@ -31,8 +31,8 @@ class AppNotification {
 
   final int id; // bundle id (the newest notification row in the group)
   final String message; // e.g. "Alice & 3 others liked your post"
-  final String contentType; // post-like | post-comment | comment-mention | follow | user-management | ...
-  final int contentId; // post id for post-attached types, else 0
+  final String contentType; // post-like | post-comment | comment-mention | follow | report-reply | ...
+  final int contentId; // post id, report (ticket) id, else 0
 
   /// The comment this notice is about (0 for a like / follow). A bundle's
   /// row is its NEWEST one, so a bundled "X & 6 others commented" points at
@@ -72,10 +72,12 @@ class AppNotification {
   bool get hasComment => commentId > 0;
 
   /// Where a tap on this row lands. A comment notice opens the comments
-  /// (feed post) or the thread (domain post) ON the comment; a like stops
-  /// at the post; anything else the drawer does not route.
+  /// (feed post) or the thread (domain post) ON the comment; a report
+  /// notice opens the report thread; a like stops at the post; anything
+  /// else the drawer does not route.
   NotificationTarget get tapTarget {
     if (contentType == 'follow') return NotificationTarget.profile;
+    if (contentType == 'report-reply') return NotificationTarget.report;
     if (!isPostAttached) return NotificationTarget.none;
     if (isDomain) return NotificationTarget.thread;
     return hasComment ? NotificationTarget.comments : NotificationTarget.post;

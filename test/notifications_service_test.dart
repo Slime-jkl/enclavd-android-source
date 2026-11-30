@@ -142,6 +142,15 @@ void main() {
     expect(n.groupId, 5, reason: 'a reply groups on its post id');
   });
 
+  test('a report reply opens the report thread', () {
+    final n = AppNotification.fromJson(
+        _bundle(id: 14, type: 'report-reply', contentId: 88, actors: 1));
+    expect(n.isPostAttached, isFalse);
+    expect(n.contentId, 88, reason: 'the report (ticket) id rides content_id');
+    expect(n.groupId, 14, reason: 'a report notice is standalone');
+    expect(n.tapTarget, NotificationTarget.report);
+  });
+
   test('post-activity rides the post like the other comment notices', () {
     final n = AppNotification.fromJson(
         _bundle(id: 6, type: 'post-activity', actors: 3));
