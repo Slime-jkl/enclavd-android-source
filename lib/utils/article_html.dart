@@ -18,6 +18,13 @@ String buildArticleHtml({
   final css =
       '''
     $fontCss
+    /* Hidden until the bundled Montserrat faces are ready (see the reveal
+       script at the bottom of the document). Without this the WebView paints
+       a frame of fallback glyphs that then reflow once the font swaps in -
+       the "glitchy text" flash seen when an article opens. visibility (not
+       display) keeps the layout measurable while hidden. */
+    html.fonts-loading body { visibility: hidden; }
+    html { background: #030712; }
     body {
       margin: 0;
       padding: 14px 16px 24px;
@@ -82,6 +89,11 @@ String buildArticleHtml({
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  // Mark the document hidden before the body parses, so not a single frame of
+  // fallback-font text can paint. The reveal script below removes the class.
+  document.documentElement.classList.add('fonts-loading');
+</script>
 <style>$css</style>
 </head>
 <body>
@@ -102,9 +114,33 @@ $relatedHtml
         } catch (e) {}
       }, 40);
     }
+    function reveal() {
+      if (document.documentElement.classList.contains('fonts-ready')) return;
+      document.documentElement.classList.remove('fonts-loading');
+      document.documentElement.classList.add('fonts-ready');
+      try {
+        // Height first: the host swaps its skeleton for the document as soon
+        // as it sees 'ready', so it must already know the real height.
+        EnclavdBridge.postMessage(String(document.documentElement.scrollHeight));
+        EnclavdBridge.postMessage('ready');
+      } catch (e) {}
+      report();
+    }
+    // Wait for the inlined Montserrat faces before showing any text. The
+    // timeout is a safety net so a font failure can never leave the body
+    // permanently invisible.
+    function revealWhenFontsReady() {
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(reveal, reveal);
+        setTimeout(reveal, 1500);
+      } else {
+        reveal();
+      }
+    }
     document.addEventListener('load', report, true);
     window.addEventListener('resize', report);
     [250, 900, 2200].forEach(function (ms) { setTimeout(report, ms); });
+    revealWhenFontsReady();
   })();
 </script>
 </body>

@@ -100,19 +100,27 @@ void main() {
     _FakeArticles service, {
     void Function(String html)? onBody,
   }) async {
+    var bodyBuilt = false;
     await tester.pumpWidget(MaterialApp(
       theme: buildEnclavdTheme(),
       home: ArticleDetailScreen(
         articles: service,
         slug: 'open-beta-is-now-live',
         bodyBuilder: (html, baseUrl) {
+          bodyBuilt = true;
           onBody?.call(html);
           return const SizedBox.shrink();
         },
       ),
     ));
     await tester.pump(); // fetch() resolves
-    await tester.pump();
+    // montserratWebFontCss() is cached after the first test in the file, so
+    // the await chain resolves in a different number of microtask turns;
+    // pump until the body is actually built instead of guessing a count.
+    var guard = 0;
+    while (!bodyBuilt && guard++ < 20) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
   }
 
   testWidgets('renders the hero, author row, tags and body document',
@@ -135,8 +143,10 @@ void main() {
     expect(html, contains('Continue Reading'));
     expect(html, contains('/article/older-post'));
     expect(html, contains('Older Post'));
-    expect(html, contains("url('assets/fonts/Montserrat/"),
-        reason: 'the site font is loaded for the body');
+    expect(html, contains("data:font/woff2;base64,"),
+        reason: 'the site font is inlined for the body');
+    expect(html, contains('fonts-loading'),
+        reason: 'the body is hidden until the font is ready');
     expect(html, contains('EnclavdBridge'),
         reason: 'the auto-height measurement script ships with the doc');
   });
