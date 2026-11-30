@@ -66,7 +66,7 @@ const List<_Face> _faces = [
   ),
 ];
 
-String? _css;
+String? _cssCache;
 
 /// `@font-face` rules for Montserrat with the bundled woff2 files inlined.
 ///
@@ -74,12 +74,15 @@ String? _css;
 /// URL is the API host, so the WebView cannot fetch `assets/...` URLs. Reading
 /// the bundled font bytes and inlining them keeps the app font in the page.
 ///
-/// Only the resolved string is cached, not the [Future]: a future created in
-/// one zone (e.g. a widget test) never completes for awaiters in another.
+/// The finished CSS string (not the Future) is cached: a Future created in one
+/// zone never resumes awaiters in a different zone, which broke every article
+/// opened after the first one under `flutter_test`.
 Future<String> montserratWebFontCss() async {
-  final cached = _css;
+  final cached = _cssCache;
   if (cached != null) return cached;
-  return _css = await _buildCss();
+  final css = await _buildCss();
+  _cssCache = css;
+  return css;
 }
 
 Future<String> _buildCss() async {

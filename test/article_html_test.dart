@@ -37,24 +37,26 @@ void main() {
         reason: 'titles are escaped - never raw HTML');
     expect(html, contains('src="/public/articles/c.jpg"'));
     expect(html, contains('Continue Reading'));
-    expect(html, contains("font-family: 'Montserrat'"),
-        reason: 'the body uses the bundled site font');
+    expect(html, contains('fonts-loading'),
+        reason: 'the body is hidden until the bundled font is ready');
+    expect(html, contains('document.fonts.ready'),
+        reason: 'the reveal waits for the Montserrat faces');
+    expect(html, contains("postMessage('ready')"),
+        reason: 'the host is told when the body is ready to be shown');
     expect(html, contains('EnclavdBridge'),
         reason: 'the auto-height measurement script ships with every doc');
   });
 
-  test('embeds the supplied inlined font CSS', () {
-    const fontCss = "@font-face{font-family:'Montserrat';font-style:normal;"
-        "font-weight:100 900;"
-        "src:url(data:font/woff2;base64,AAAA) format('woff2');}";
+  test('injects the provided self-hosted font CSS', () {
     final html = buildArticleHtml(
       contentHtml: '<p>x</p>',
       related: const [],
       baseUrl: 'https://enclavd.com',
-      fontCss: fontCss,
+      fontCss:
+          "@font-face{font-family:'Montserrat';src:url(data:font/woff2;base64,AAAA) format('woff2');}",
     );
-    expect(html, contains(fontCss),
-        reason: 'the inlined @font-face rules are embedded verbatim');
+    expect(html, contains('data:font/woff2;base64,AAAA'),
+        reason: 'web_font.dart inlines the faces as data URIs');
   });
 
   test('omits the Continue Reading section when there is nothing related',

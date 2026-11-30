@@ -486,6 +486,10 @@ class _ArticleBodyWebView extends StatefulWidget {
 class _ArticleBodyWebViewState extends State<_ArticleBodyWebView> {
   int _height = 0;
 
+  /// True once the document has loaded its bundled fonts and can be shown
+  /// without a fallback-font flash.
+  bool _ready = false;
+
   late final WebViewController _controller = WebViewController()
     ..setJavaScriptMode(JavaScriptMode.unrestricted)
     ..setBackgroundColor(context.enclavd.background)
@@ -500,7 +504,14 @@ class _ArticleBodyWebViewState extends State<_ArticleBodyWebView> {
 
   void _onMeasure(JavaScriptMessage message) {
     if (!mounted) return;
-    final h = int.tryParse(message.message.trim());
+    final text = message.message.trim();
+    // The document posts 'ready' once document.fonts.ready has resolved and
+    // the body is revealed; until then a skeleton covers the WebView.
+    if (text == 'ready') {
+      if (!_ready) setState(() => _ready = true);
+      return;
+    }
+    final h = int.tryParse(text);
     if (h == null || h <= 0 || h == _height) return;
     setState(() => _height = h);
   }
@@ -537,22 +548,74 @@ class _ArticleBodyWebViewState extends State<_ArticleBodyWebView> {
   @override
   Widget build(BuildContext context) {
     // Always mounted: a conditional mount deadlocks the measurement.
-    final height = _height > 0 ? _height.toDouble() : 220.0;
+    final height = _height > 0 ? _height.toDouble() : 300.0;
     return SizedBox(
       height: height,
       width: double.infinity,
       child: Stack(
         children: [
-          WebViewWidget(controller: _controller),
-          if (_height <= 0)
-            const Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
+          Positioned.fill(child: WebViewWidget(controller: _controller)),
+          // Hide the document (and the half-measured reflow) until its fonts
+          // are in: the HTML keeps the body invisible until then, and this
+          // shimmer occupies the same box so the transition is clean instead
+          // of a flash of fallback glyphs.
+          if (!_ready) const Positioned.fill(child: _ArticleBodySkeleton()),
+        ],
+      ),
+    );
+  }
+}
+
+const List<double> _bodySkeletonLineWidths = [
+  1.0,
+  0.94,
+  1.0,
+  0.9,
+  0.97,
+  0.92,
+  0.7,
+];
+
+/// Shimmering text lines shown in place of the article body until its
+/// document has finished loading the bundled fonts.
+class _ArticleBodySkeleton extends StatelessWidget {
+  const _ArticleBodySkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: context.enclavd.background,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final available =
+              constraints.maxHeight.isFinite ? constraints.maxHeight : 300.0;
+          // Each line is 13 high + 11 gap, and the padding takes 32.
+          final lines = ((available - 32) / 24).floor().clamp(1, 7);
+          return SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < lines; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 11),
+                      child: FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: _bodySkeletonLineWidths[i],
+                        child: const ShimmerBox(
+                          width: double.infinity,
+                          height: 13,
+                          borderRadius: 4,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-        ],
+          );
+        },
       ),
     );
   }

@@ -62,6 +62,20 @@ class EnclavdImage extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           switchInCurve: Curves.easeOut,
           switchOutCurve: Curves.easeIn,
+          // The default layout is a Stack with loose constraints, so a decoded
+          // frame with no explicit size shrinks to its intrinsic aspect ratio
+          // and gets centered inside e.g. the 170px cover box - showing gray
+          // bars on the sides even with BoxFit.cover. Pass the caller's
+          // constraints straight through so the frame always fills the box the
+          // placeholder occupied (and the first load looks like a cached one).
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            fit: StackFit.passthrough,
+            alignment: Alignment.center,
+            children: [
+              ...previousChildren,
+              if (currentChild != null) currentChild,
+            ],
+          ),
           child: frame == null
               ? KeyedSubtree(
                   key: const ValueKey('enclavd-image-placeholder'),
