@@ -23,6 +23,7 @@ import 'comments_screen.dart';
 import 'domain_thread_screen.dart';
 import 'post_detail_screen.dart';
 import 'profile_screen.dart';
+import 'ticket_detail_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({
@@ -178,6 +179,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             postId: n.contentId,
             highlightReplyId: n.hasComment ? n.commentId : null,
           ),
+        ));
+      case NotificationTarget.report:
+        Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => TicketDetailScreen(ticketId: n.contentId),
         ));
     }
   }
@@ -469,6 +474,11 @@ class _NotificationRow extends StatelessWidget {
           FontAwesomeIcons.diagramProject,
           light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA),
           'Domain post',
+        ),
+      'report-reply' => (
+          FontAwesomeIcons.flag,
+          light ? const Color(0xFFDC2626) : const Color(0xFFF87171),
+          'Report reply',
         ),
       _ => (FontAwesomeIcons.solidBell, palette.textSecondary, 'Notification'),
     };
