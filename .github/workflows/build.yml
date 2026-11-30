@@ -1,10 +1,20 @@
 name: Build native app (Flutter)
 
+# A manually dispatched run can be named from the Actions form. Blank keeps
+# the descriptive fallback (flavor + build type) so the run list is still
+# readable when no custom name is supplied.
+run-name: "${{ inputs.run_name || format('Build native app ({0}, {1})', inputs.flavor, inputs.build_type) }}"
+
 on:
   # Manual trigger only (workflow_dispatch); runs from main - native-dev was
   # merged into main, so the branch no longer needs its own build.
   workflow_dispatch:
     inputs:
+      run_name:
+        description: 'Name shown in the Actions run list'
+        type: string
+        required: false
+        default: ''
       flavor:
         description: 'Build flavor (feature switches)'
         type: choice
