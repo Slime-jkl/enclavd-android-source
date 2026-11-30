@@ -1,20 +1,27 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../api/messages_service.dart';
 import '../config/app_config.dart';
 import '../main.dart';
+import '../services/analytics_service.dart';
 import '../services/message_notifications.dart';
 import '../services/realtime_service.dart';
 import '../theme/enclavd_theme.dart';
 import '../widgets/enclavd_avatar.dart';
-import '../widgets/error_view.dart';
+import '../widgets/shimmer.dart';
+import '../widgets/ui/app_button.dart';
+import '../widgets/ui/app_empty_state.dart';
+import '../widgets/ui/app_loading.dart';
+import '../widgets/ui/app_motion.dart';
+import '../widgets/ui/app_sheet.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
-import '../services/analytics_service.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -59,6 +66,12 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<ChatMessage> _messages = [];
   final Set<int> _visibleTimes = {};
   final _input = TextEditingController();
+  final _focus = FocusNode();
+  final _scroll = ScrollController();
+  bool _showJump = false;
+
+  /// Message being quoted in the composer (null = normal compose).
+  ChatMessage? _replyTo;
 
   bool _loading = true;
   String? _error;
@@ -102,6 +115,7 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     _realtimeSub = widget.realtime.events.listen(_onRealtime);
     widget.realtime.join(widget.conversationId);
+    _scroll.addListener(_onScroll);
   }
 
   @override
@@ -116,8 +130,30 @@ class _ChatScreenState extends State<ChatScreen> {
       widget.realtime.sendTyping(widget.conversationId, false);
     }
     widget.realtime.leave(widget.conversationId);
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
     _input.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// Shows the jump-back control once the reader is far from the newest
+  /// message. The list is reversed, so offset 0 is the bottom of the thread.
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final show = _scroll.offset > 300;
+    if (show != _showJump && mounted) {
+      setState(() => _showJump = show);
+    }
+  }
+
+  void _jumpToLatest() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(
+      0,
+      duration: AppMotion.normal,
+      curve: AppMotion.emphasized,
+    );
   }
 
   void _onRealtime(RealtimeEvent event) {
@@ -136,6 +172,8 @@ class _ChatScreenState extends State<ChatScreen> {
         _onLiveDeleted(event);
       case 'conversation_blocked':
         _onLiveBlocked(event);
+      case 'message_reaction':
+        _onLiveReaction(event);
     }
   }
 
@@ -169,6 +207,24 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     // Our inbox badge clears server-side only via mark_read.
     _markReadIfNeeded([live]);
+  }
+
+  // Someone reacted (or removed a reaction) elsewhere. The event carries
+  // the whole aggregate, so replace just that message in place.
+  void _onLiveReaction(RealtimeEvent event) {
+    final messageId = event.messageId;
+    if (messageId == null || messageId <= 0) return;
+    final raw = event.data['reactions'];
+    if (raw is! List) return;
+    final reactions = [
+      for (final r in raw)
+        if (r is Map<String, dynamic>) MessageReaction.fromJson(r),
+    ];
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index < 0 || !mounted) return;
+    setState(() {
+      _messages[index] = _messages[index].withReactions(reactions);
+    });
   }
 
   // The other participant deleted a message for everyone: swap the
@@ -223,6 +279,7 @@ class _ChatScreenState extends State<ChatScreen> {
             isRead: true,
             deletedForEveryone: m.deletedForEveryone,
             createdAt: m.createdAt,
+            reactions: m.reactions,
           );
         }
       }
@@ -297,6 +354,7 @@ class _ChatScreenState extends State<ChatScreen> {
           page.blockedByThem != _blockedByThem;
       if (merged.length == countBefore &&
           !_receiptsChanged(merged) &&
+          !_reactionsChanged(merged) &&
           !flagsChanged) {
         return;
       }
@@ -355,6 +413,28 @@ class _ChatScreenState extends State<ChatScreen> {
     return false;
   }
 
+  bool _reactionsChanged(List<ChatMessage> fresh) {
+    for (final m in fresh) {
+      ChatMessage? old;
+      for (final x in _messages) {
+        if (x.id == m.id) {
+          old = x;
+          break;
+        }
+      }
+      if (old == null) return true;
+      if (old.reactions.length != m.reactions.length) return true;
+      for (var i = 0; i < m.reactions.length; i++) {
+        final a = old.reactions[i];
+        final b = m.reactions[i];
+        if (a.emoji != b.emoji || a.count != b.count || a.mine != b.mine) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   void _markReadIfNeeded(List<ChatMessage> history) {
     final newInbound = history
         .where((m) => m.senderId != widget.myUserId && m.id > _maxInboundId);
@@ -367,11 +447,16 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending || _blocked) return;
+    final replyTo = _replyTo;
+    // Replies travel as a readable envelope (the api stores plain text);
+    // the renderer parses the marker back into a quote card.
+    final payload = replyTo == null ? text : _encodeReply(replyTo, text);
     _input.clear();
     _stopTypingPing(); // sending, no longer typing
     setState(() => _sending = true);
     try {
-      final messageId = await widget.messages.send(widget.conversationId, text);
+      final messageId =
+          await widget.messages.send(widget.conversationId, payload);
       if (!mounted) return;
       // Server-authoritative append; the next poll replaces it with the DB row.
       final sent = ChatMessage(
@@ -379,7 +464,7 @@ class _ChatScreenState extends State<ChatScreen> {
         conversationId: widget.conversationId,
         senderId: widget.myUserId,
         senderName: '',
-        message: text,
+        message: payload,
         isRead: false,
         createdAt: _nowDbString(),
       );
@@ -389,19 +474,54 @@ class _ChatScreenState extends State<ChatScreen> {
         _messages
           ..clear()
           ..addAll(merged);
+        _replyTo = null;
         _sending = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
       _input.text = text; // restore, like the site's send failure path
-      setState(() => _sending = false);
+      setState(() {
+        _replyTo = replyTo;
+        _sending = false;
+      });
       _toast(e.message);
     } catch (_) {
       if (!mounted) return;
       _input.text = text;
-      setState(() => _sending = false);
+      setState(() {
+        _replyTo = replyTo;
+        _sending = false;
+      });
       _toast('Could not send the message. Please try again.');
     }
+  }
+
+  /// Human-readable reply envelope understood by the Android renderer and
+  /// readable as a normal quote on the website. Media has no reply target,
+  /// so this stays inside the plain-text message column.
+  String _encodeReply(ChatMessage target, String body) {
+    final raw = _MessageContent.parse(target.message).body.trim();
+    if (raw.isEmpty) return body;
+    final quote = raw.length <= 320 ? raw : '${raw.substring(0, 320)}…';
+    final author = target.isFrom(widget.myUserId)
+        ? 'You'
+        : (target.senderName.isNotEmpty
+            ? target.senderName
+            : widget.participantName);
+    final quoted = quote.split('\n').map((line) => '▎ $line').join('\n');
+    return '↪ $author\n$quoted\n\n$body';
+  }
+
+  void _startReply(ChatMessage message) {
+    if (message.deletedForEveryone) return;
+    HapticFeedback.lightImpact();
+    setState(() => _replyTo = message);
+    _focus.requestFocus();
+  }
+
+  void _cancelReply() {
+    if (_replyTo == null) return;
+    setState(() => _replyTo = null);
   }
 
   // ── Delete for me / for everyone ───────────────────────────────────
@@ -526,6 +646,76 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  // ── Reply / forward / copy / react ────────────────────────────────
+  Future<void> _showMessageActions(ChatMessage message) async {
+    if (message.deletedForEveryone) return;
+    HapticFeedback.mediumImpact();
+    final content = _MessageContent.parse(message.message);
+    final selected = await showAppSheet<String>(
+      context: context,
+      builder: (_) => _MessageActionSheet(
+        message: message,
+        preview: content.body,
+        isMine: message.isFrom(widget.myUserId),
+        canDeleteEveryone: _canDeleteEveryone(message),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    if (selected.startsWith('react:')) {
+      await _react(message, selected.substring('react:'.length));
+      return;
+    }
+    switch (selected) {
+      case 'reply':
+        _startReply(message);
+      case 'copy':
+        final text = _MessageContent.parse(message.message).body;
+        await Clipboard.setData(ClipboardData(text: text));
+        if (mounted) _toast('Copied to clipboard');
+      case 'forward':
+        await _forward(message);
+      case 'delete-me':
+        await _deleteMessage(message, 'me');
+      case 'delete-everyone':
+        await _deleteMessage(message, 'everyone');
+    }
+  }
+
+  Future<void> _react(ChatMessage message, String emoji) async {
+    HapticFeedback.selectionClick();
+    try {
+      final reactions = await widget.messages.react(message.id, emoji);
+      if (!mounted) return;
+      final index = _messages.indexWhere((m) => m.id == message.id);
+      if (index < 0) return;
+      setState(() {
+        _messages[index] = _messages[index].withReactions(reactions);
+      });
+    } on ApiException catch (e) {
+      if (mounted) _toast(e.message);
+    } catch (_) {
+      if (mounted) _toast('Could not update the reaction.');
+    }
+  }
+
+  Future<void> _forward(ChatMessage message) async {
+    final body = _MessageContent.parse(message.message).body.trim();
+    if (body.isEmpty) return;
+    final target = await showAppSheet<String>(
+      context: context,
+      title: 'Forward to',
+      subtitle: 'Pick a conversation',
+      heightFactor: 0.72,
+      builder: (_) => _ForwardPicker(
+        messages: widget.messages,
+        currentConversationId: widget.conversationId,
+        payload: '↗ Forwarded\n\n$body',
+      ),
+    );
+    if (!mounted || target == null) return;
+    _toast('Forwarded to $target');
+  }
+
   Future<bool?> _confirm(String title, String body,
       {String confirmLabel = 'OK', bool destructive = false}) {
     return showDialog<bool>(
@@ -571,86 +761,43 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.participantName;
+    final palette = context.enclavd;
     final blocked = _blocked;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: Row(
-          children: [
-            if (widget.participantAvatar != null)
-              Padding(
-                padding: const EdgeInsets.only(right: 10),
-                child: EnclavdAvatar(
-                  size: 32,
-                  url: resolveAvatarUrl(
-                      AppConfig.apiBaseUrl, widget.participantAvatar!),
-                  rank: widget.participantRank,
-                ),
-              ),
-            Expanded(
-              child: InkWell(
-                onTap: _openParticipant,
-                borderRadius: BorderRadius.circular(8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      name.isEmpty ? 'Conversation' : name,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: context.enclavd.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      blocked
-                          ? '- blocked'
-                          : (widget.participantIsOnline
-                              ? '- online'
-                              : '- offline'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        // Accents step one tone darker on light.
-                        color: blocked
-                            ? (Theme.of(context).brightness == Brightness.light
-                                ? const Color(0xFFDC2626)
-                                : const Color(0xFFF87171))
-                            : (widget.participantIsOnline
-                                ? (Theme.of(context).brightness ==
-                                        Brightness.light
-                                    ? const Color(0xFF059669)
-                                    : const Color(0xFF4ADE80)) // green-400
-                                : (Theme.of(context).brightness ==
-                                        Brightness.light
-                                    ? context.enclavd.textSecondary
-                                    : const Color(0xFF9CA3AF))), // gray-400
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        title: _ChatHeader(
+          name: widget.participantName.isEmpty
+              ? 'Conversation'
+              : widget.participantName,
+          avatar: widget.participantAvatar,
+          rank: widget.participantRank,
+          online: widget.participantIsOnline,
+          blocked: blocked,
+          onTap: widget.participantId == null ? null : _openParticipant,
         ),
         actions: [
-          IconButton(
-            key: const ValueKey('block-button'),
-            tooltip: _blockedByMe ? 'Unblock user' : 'Block user',
-            onPressed: _busyBlock ? null : _toggleBlock,
-            icon: FaIcon(
-              _blockedByMe
-                  ? FontAwesomeIcons.userCheck
-                  : FontAwesomeIcons.userSlash,
-              size: 18,
-              color: _blockedByMe
-                  ? (Theme.of(context).brightness == Brightness.light
-                      ? const Color(0xFFDC2626)
-                      : const Color(0xFFF87171))
-                  : context.enclavd.textSecondary,
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: IconButton(
+              key: const ValueKey('block-button'),
+              tooltip: _blockedByMe ? 'Unblock user' : 'Block user',
+              onPressed: _busyBlock ? null : _toggleBlock,
+              style: IconButton.styleFrom(
+                backgroundColor: palette.card,
+                foregroundColor:
+                    _blockedByMe ? palette.error : palette.textSecondary,
+                side: BorderSide(color: palette.border),
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(38, 38),
+                shape: const CircleBorder(),
+              ),
+              icon: FaIcon(
+                _blockedByMe
+                    ? FontAwesomeIcons.userCheck
+                    : FontAwesomeIcons.userSlash,
+                size: 15,
+              ),
             ),
           ),
         ],
@@ -658,125 +805,262 @@ class _ChatScreenState extends State<ChatScreen> {
       body: SafeArea(
         // Gesture-nav phones draw under the system bar; the input bar clears it.
         top: false,
-        child: Column(
-          children: [
-            if (blocked) _buildBlockedBanner(),
-            Expanded(child: _buildThread()),
-            _buildTypingIndicator(),
-            _buildInputBar(),
-          ],
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
+                if (blocked) _buildBlockedBanner(),
+                Expanded(child: _buildThread()),
+                _buildTypingIndicator(),
+                _buildInputBar(),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
   Widget _buildBlockedBanner() {
+    final palette = context.enclavd;
     final name =
         widget.participantName.isEmpty ? 'this user' : widget.participantName;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      color: const Color(0x1FEF4444), // red-500/12
-      child: Row(
-        children: [
-          // Light red-300 text disappears on white cards; use 600 there.
-          FaIcon(FontAwesomeIcons.ban,
-              size: 13,
-              color: Theme.of(context).brightness == Brightness.light
-                  ? const Color(0xFFDC2626)
-                  : const Color(0xFFFCA5A5)),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              _blockedByMe
-                  ? 'You blocked $name. Messages are paused until you unblock.'
-                  : "You can't send messages to $name.",
-              style: TextStyle(
-                fontSize: 12.5,
-                color: Theme.of(context).brightness == Brightness.light
-                    ? const Color(0xFFDC2626)
-                    : const Color(0xFFFCA5A5),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 9, 9, 9),
+        decoration: BoxDecoration(
+          color: palette.error.withValues(alpha: 0.09),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: palette.error.withValues(alpha: 0.22)),
+        ),
+        child: Row(
+          children: [
+            FaIcon(FontAwesomeIcons.ban, size: 13, color: palette.error),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                _blockedByMe
+                    ? 'You blocked $name. Messages are paused until you unblock.'
+                    : "You can't send messages to $name.",
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  color: palette.error,
+                ),
               ),
             ),
-          ),
-        ],
+            if (_blockedByMe) ...[
+              const SizedBox(width: 8),
+              AppButton(
+                label: 'Unblock',
+                variant: AppButtonVariant.secondary,
+                size: AppButtonSize.small,
+                onPressed: _busyBlock ? null : _toggleBlock,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildThread() {
-    if (_loading) {
+    final palette = context.enclavd;
+    if (_loading) return const _ChatSkeleton();
+    if (_error != null && _messages.isEmpty) {
       return Center(
-        child: CircularProgressIndicator(color: context.enclavd.link),
+        child: AppEmptyState(
+          icon: FontAwesomeIcons.triangleExclamation,
+          title: 'Could not load messages',
+          message: _error,
+          actionLabel: 'Try again',
+          onAction: _load,
+        ),
       );
     }
-    if (_error != null && _messages.isEmpty) {
-      return ErrorView(message: _error!, onRetry: _load);
-    }
     if (_messages.isEmpty) {
-      // Fresh conversation: no history yet.
-      return const SizedBox.shrink();
+      return _EmptyThread(
+        avatar: widget.participantAvatar,
+        rank: widget.participantRank,
+        onViewProfile: widget.participantId == null ? null : _openParticipant,
+      );
     }
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        // Reverse list: offset 0 is the newest message at the bottom;
-        // the top (oldest end) is maxScrollExtent. Load one window early.
-        final metrics = notification.metrics;
-        if (metrics.maxScrollExtent > 0 &&
-            metrics.pixels >= metrics.maxScrollExtent - 120) {
-          _loadOlder();
-        }
-        return false;
-      },
-      child: ListView.builder(
-        reverse: true, // index 0 = newest; a reader at the bottom stays pinned
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        itemCount: _messages.length + (_loadingOlder ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index >= _messages.length) {
-            // Older-page fetch in flight (rendered at the top end).
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: context.enclavd.link),
+
+    // Reverse list entries: index 0 is the newest message, rendered at the
+    // bottom. Day dividers follow the oldest message of each day so they sit
+    // above that day's group when the list is flipped.
+    final entries = _threadEntries();
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            // Reverse list: offset 0 is the newest message at the bottom;
+            // the top (oldest end) is maxScrollExtent. Load one window early.
+            final metrics = notification.metrics;
+            if (metrics.maxScrollExtent > 0 &&
+                metrics.pixels >= metrics.maxScrollExtent - 120) {
+              _loadOlder();
+            }
+            return false;
+          },
+          child: ListView.builder(
+            controller: _scroll,
+            reverse:
+                true, // index 0 = newest; a reader at the bottom stays pinned
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            itemCount: entries.length + (_loadingOlder ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index >= entries.length) {
+                // Older-page fetch in flight (rendered at the top end).
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Center(
+                    child: AppSpinner(size: 18, color: palette.link),
+                  ),
+                );
+              }
+              final entry = entries[index];
+              if (entry is _DayBreak) {
+                return _DayDivider(label: entry.label);
+              }
+              final message = entry as ChatMessage;
+              final isMine = message.isFrom(widget.myUserId);
+              // Key by message id so merges never reuse a bubble's element
+              // for another message.
+              final bubble = _MessageBubble(
+                key: ValueKey(message.id),
+                message: message,
+                isMine: isMine,
+                expanded: _visibleTimes.contains(message.id),
+                // Click toggles the reveal row (web parity); tombstones have
+                // nothing to reveal, so they do not toggle.
+                onTap: message.deletedForEveryone
+                    ? null
+                    : () {
+                        setState(() {
+                          if (!_visibleTimes.add(message.id)) {
+                            _visibleTimes.remove(message.id);
+                          }
+                        });
+                      },
+                onLongPress: message.deletedForEveryone
+                    ? null
+                    : () => _showMessageActions(message),
+                onReply: message.deletedForEveryone
+                    ? null
+                    : () => _startReply(message),
+                onForward:
+                    message.deletedForEveryone ? null : () => _forward(message),
+                onReact: message.deletedForEveryone
+                    ? null
+                    : (emoji) => _react(message, emoji),
+                onDeleteMe: message.deletedForEveryone
+                    ? null
+                    : () => _deleteMessage(message, 'me'),
+                onDeleteEveryone: _canDeleteEveryone(message)
+                    ? () => _deleteMessage(message, 'everyone')
+                    : null,
+              );
+              if (message.deletedForEveryone) return bubble;
+              // Swipe right to quote — the messenger gesture members expect.
+              // confirmDismiss returns false: the bubble springs back while
+              // the reply bar slides in above the composer.
+              return Dismissible(
+                key: ValueKey('reply-swipe-${message.id}'),
+                direction: DismissDirection.startToEnd,
+                dismissThresholds: const {
+                  DismissDirection.startToEnd: 0.22,
+                },
+                confirmDismiss: (_) async {
+                  _startReply(message);
+                  return false;
+                },
+                background: Container(
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.only(left: 22),
+                  decoration: BoxDecoration(
+                    color: palette.link.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: FaIcon(
+                    FontAwesomeIcons.reply,
+                    size: 18,
+                    color: palette.link,
+                  ),
                 ),
-              ),
-            );
-          }
-          // Key by message id so merges never reuse a bubble's element
-          // for another message.
-          final message = _messages[_messages.length - 1 - index];
-          final isMine = message.isFrom(widget.myUserId);
-          return _MessageBubble(
-            key: ValueKey(message.id),
-            message: message,
-            isMine: isMine,
-            expanded: _visibleTimes.contains(message.id),
-            // Click toggles the reveal row (web parity); tombstones have
-            // nothing to reveal, so they do not toggle.
-            onTap: message.deletedForEveryone
-                ? null
-                : () {
-                    setState(() {
-                      if (!_visibleTimes.add(message.id)) {
-                        _visibleTimes.remove(message.id);
-                      }
-                    });
-                  },
-            onDeleteMe: message.deletedForEveryone
-                ? null
-                : () => _deleteMessage(message, 'me'),
-            onDeleteEveryone: _canDeleteEveryone(message)
-                ? () => _deleteMessage(message, 'everyone')
-                : null,
-          );
-        },
-      ),
+                child: bubble,
+              );
+            },
+          ),
+        ),
+        if (_showJump)
+          Positioned(
+            right: 16,
+            bottom: 10,
+            child: _JumpToLatest(onTap: _jumpToLatest),
+          ),
+      ],
     );
+  }
+
+  List<Object> _threadEntries() {
+    final out = <Object>[];
+    for (var i = _messages.length - 1; i >= 0; i--) {
+      final message = _messages[i];
+      out.add(message);
+      final older = i > 0 ? _messages[i - 1] : null;
+      final day = _dayKey(message.createdAt);
+      final olderDay = older == null ? null : _dayKey(older.createdAt);
+      if (older == null || day == null || olderDay != day) {
+        out.add(_DayBreak(_dayLabel(message.createdAt)));
+      }
+    }
+    return out;
+  }
+
+  String? _dayKey(String dbUtc) {
+    final time = parseDbTime(dbUtc)?.toLocal();
+    if (time == null) return null;
+    return '${time.year}-${time.month}-${time.day}';
+  }
+
+  String _dayLabel(String dbUtc) {
+    final time = parseDbTime(dbUtc)?.toLocal();
+    if (time == null) return '';
+    final now = DateTime.now();
+    final day = DateTime(time.year, time.month, time.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final days = today.difference(day).inDays;
+    if (days <= 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    const weekdays = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    if (days < 7) return weekdays[time.weekday - 1];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final label = '${time.day} ${months[time.month - 1]}';
+    return time.year == now.year ? label : '$label ${time.year}';
   }
 
   void _onInputChanged(String _) {
@@ -798,98 +1082,923 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildTypingIndicator() {
     if (!_otherTyping) return const SizedBox.shrink();
-    final light = Theme.of(context).brightness == Brightness.light;
-    return Container(
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-      child: Text(
-        'Typing...',
-        style: TextStyle(
-          fontSize: 12, // text-xs
-          fontStyle: FontStyle.italic,
-          color: light
-              ? context.enclavd.link
-              : const Color(0xCC93C5FD), // text-blue-300/80
+    final palette = context.enclavd;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          'Typing...',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            fontStyle: FontStyle.italic,
+            color: palette.link,
+          ),
         ),
       ),
     );
   }
 
   Widget _buildInputBar() {
+    final palette = context.enclavd;
     final blocked = _blocked;
-    final light = Theme.of(context).brightness == Brightness.light;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        // site bg-black/[0.3]; a light wash reads better on white cards
-        color: light
-            ? const Color(0x12000000) // black/[0.07]
-            : const Color(0x4D000000), // black/30
-        border: Border(top: BorderSide(color: context.enclavd.divider)),
+        color: palette.background,
+        border: Border(top: BorderSide(color: palette.divider)),
       ),
       child: Opacity(
-        opacity: blocked ? 0.55 : 1,
-        child: Row(
+        opacity: blocked ? 0.6 : 1,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _input,
-                enabled: !_loading && !blocked,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.send,
-                onChanged: _onInputChanged,
-                onSubmitted: (_) => _send(),
-                // No autofillHints: they detach the IME on Android.
-                style:
-                    TextStyle(color: context.enclavd.textPrimary, fontSize: 15),
-                decoration: InputDecoration(
-                  hintText:
-                      blocked ? 'Messages paused' : 'Type your message...',
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                  filled: true,
-                  fillColor: Theme.of(context).brightness == Brightness.light
-                      ? const Color(0x0F111827) // gray-900/[0.06]
-                      : const Color(0x0DFFFFFF), // white/[0.05]
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8), // rounded-lg
-                    borderSide:
-                        BorderSide(color: context.enclavd.border), // white/10
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide:
-                        BorderSide(color: context.enclavd.link, width: 2),
-                  ),
+            if (_replyTo != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _ReplyComposerBar(
+                  message: _replyTo!,
+                  isMine: _replyTo!.isFrom(widget.myUserId),
+                  author: _replyTo!.isFrom(widget.myUserId)
+                      ? 'You'
+                      : (_replyTo!.senderName.isNotEmpty
+                          ? _replyTo!.senderName
+                          : widget.participantName),
+                  onClose: _cancelReply,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            // Send button: icon-only paper-plane.
-            SizedBox(
-              width: 44,
-              height: 44,
-              child: ElevatedButton(
-                key: const ValueKey('send-button'),
-                onPressed: (_sending || _loading || blocked) ? null : _send,
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  backgroundColor: context.enclavd.primaryButton,
-                  foregroundColor: context.enclavd.primaryButtonText,
-                  disabledBackgroundColor:
-                      context.enclavd.primaryButton.withValues(alpha: 0.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _input,
+                    focusNode: _focus,
+                    enabled: !_loading && !blocked,
+                    minLines: 1,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.send,
+                    onChanged: _onInputChanged,
+                    onSubmitted: (_) => _send(),
+                    cursorColor: palette.link,
+                    // No autofillHints: they detach the IME on Android.
+                    style: TextStyle(color: palette.textPrimary, fontSize: 15),
+                    decoration: InputDecoration(
+                      hintText:
+                          blocked ? 'Messages paused' : 'Type your message...',
+                      hintStyle: TextStyle(
+                        color: palette.textSecondary.withValues(alpha: 0.75),
+                        fontSize: 14,
+                      ),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
+                      filled: true,
+                      fillColor: palette.card,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: BorderSide(color: palette.border),
+                      ),
+                      disabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: BorderSide(color: palette.border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        borderSide: BorderSide(color: palette.link, width: 1.5),
+                      ),
+                    ),
                   ),
                 ),
-                child: const FaIcon(FontAwesomeIcons.paperPlane, size: 17),
+                const SizedBox(width: 8),
+                // Send button: icon-only paper-plane in a circle.
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: ElevatedButton(
+                    key: const ValueKey('send-button'),
+                    onPressed: (_sending || _loading || blocked) ? null : _send,
+                    style: ElevatedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      elevation: 0,
+                      backgroundColor: palette.primaryButton,
+                      foregroundColor: palette.primaryButtonText,
+                      disabledBackgroundColor:
+                          palette.primaryButton.withValues(alpha: 0.45),
+                      shape: const CircleBorder(),
+                    ),
+                    child: _sending
+                        ? AppSpinner(size: 16, color: palette.primaryButtonText)
+                        : const FaIcon(FontAwesomeIcons.solidPaperPlane,
+                            size: 16),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const List<String> _reactionPalette = [
+  '❤️',
+  '😂',
+  '😮',
+  '😢',
+  '👍',
+  '🙏',
+  '🔥',
+];
+
+/// Parses the plain-text envelopes used for replies/forwards. Everything
+/// else is ordinary text. Kept deliberately forgiving: a forwarded copy of a
+/// reply loses the quote but must still render its body.
+class _MessageContent {
+  const _MessageContent({
+    required this.body,
+    this.replyAuthor,
+    this.replyText,
+    this.forwarded = false,
+  });
+
+  final String body;
+  final String? replyAuthor;
+  final String? replyText;
+  final bool forwarded;
+
+  bool get hasReply => replyAuthor != null && replyText != null;
+
+  static const String _forwardPrefix = '↗ Forwarded\n\n';
+  static const String _replyPrefix = '↪ ';
+
+  static _MessageContent parse(String raw) {
+    if (raw.startsWith(_forwardPrefix)) {
+      return _MessageContent(
+        forwarded: true,
+        body: raw.substring(_forwardPrefix.length),
+      );
+    }
+    if (raw.startsWith(_replyPrefix)) {
+      final firstBreak = raw.indexOf('\n');
+      if (firstBreak > _replyPrefix.length) {
+        final author = raw.substring(_replyPrefix.length, firstBreak).trim();
+        final rest = raw.substring(firstBreak + 1);
+        final blank = rest.indexOf('\n\n');
+        if (blank >= 0) {
+          final quoted = rest.substring(0, blank).split('\n');
+          if (quoted.isNotEmpty &&
+              quoted.every((line) => line.startsWith('▎ '))) {
+            final body = rest.substring(blank + 2);
+            if (author.isNotEmpty && body.trim().isNotEmpty) {
+              return _MessageContent(
+                replyAuthor: author,
+                replyText: quoted.map((line) => line.substring(2)).join('\n'),
+                body: body,
+              );
+            }
+          }
+        }
+      }
+    }
+    return _MessageContent(body: raw);
+  }
+}
+
+/// Composer strip above the input, quoting the message being replied to.
+class _ReplyComposerBar extends StatelessWidget {
+  const _ReplyComposerBar({
+    required this.message,
+    required this.isMine,
+    required this.author,
+    required this.onClose,
+  });
+
+  final ChatMessage message;
+  final bool isMine;
+  final String author;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final text = _MessageContent.parse(message.message).body;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 7, 4, 7),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: palette.link, width: 3)),
+      ),
+      child: Row(
+        children: [
+          FaIcon(FontAwesomeIcons.reply, size: 13, color: palette.link),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Replying to $author',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.link,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  text.replaceAll('\n', ' '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          InkWell(
+            onTap: onClose,
+            borderRadius: BorderRadius.circular(999),
+            child: Padding(
+              padding: const EdgeInsets.all(7),
+              child: FaIcon(
+                FontAwesomeIcons.circleXmark,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Long-press menu: quick reactions plus reply/forward/copy/delete.
+class _MessageActionSheet extends StatelessWidget {
+  const _MessageActionSheet({
+    required this.message,
+    required this.preview,
+    required this.isMine,
+    required this.canDeleteEveryone,
+  });
+
+  final ChatMessage message;
+  final String preview;
+  final bool isMine;
+  final bool canDeleteEveryone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    String? myEmoji;
+    for (final reaction in message.reactions) {
+      if (reaction.mine) myEmoji = reaction.emoji;
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(8, 7, 10, 7),
+          decoration: BoxDecoration(
+            color: palette.cardSecondary,
+            borderRadius: BorderRadius.circular(10),
+            border: Border(left: BorderSide(color: palette.link, width: 3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isMine
+                    ? 'You'
+                    : (message.senderName.isNotEmpty
+                        ? message.senderName
+                        : 'Message'),
+                style: TextStyle(
+                  color: palette.link,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                preview,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 13,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final emoji in _reactionPalette)
+              InkWell(
+                onTap: () => Navigator.of(context).pop('react:$emoji'),
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: myEmoji == emoji
+                        ? palette.link.withValues(alpha: 0.14)
+                        : Colors.transparent,
+                    shape: BoxShape.circle,
+                    border: myEmoji == emoji
+                        ? Border.all(color: palette.link, width: 1.2)
+                        : null,
+                  ),
+                  child: Text(emoji, style: const TextStyle(fontSize: 19)),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Divider(color: palette.divider, height: 1),
+        const SizedBox(height: 4),
+        _SheetAction(
+          icon: FontAwesomeIcons.reply,
+          label: 'Reply',
+          onTap: () => Navigator.of(context).pop('reply'),
+        ),
+        _SheetAction(
+          icon: FontAwesomeIcons.shareNodes,
+          label: 'Forward',
+          onTap: () => Navigator.of(context).pop('forward'),
+        ),
+        _SheetAction(
+          icon: FontAwesomeIcons.copy,
+          label: 'Copy text',
+          onTap: () => Navigator.of(context).pop('copy'),
+        ),
+        if (isMine && canDeleteEveryone)
+          _SheetAction(
+            icon: FontAwesomeIcons.solidTrashCan,
+            label: 'Delete for everyone',
+            color: palette.error,
+            onTap: () => Navigator.of(context).pop('delete-everyone'),
+          ),
+        _SheetAction(
+          icon: FontAwesomeIcons.solidTrashCan,
+          label: 'Delete for me',
+          color: palette.textSecondary,
+          onTap: () => Navigator.of(context).pop('delete-me'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetAction extends StatelessWidget {
+  const _SheetAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+  });
+
+  final FaIconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final fg = color ?? palette.textPrimary;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              child: Center(
+                child: FaIcon(icon, size: 14, color: fg),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Conversation picker for forwarding. Sends the prepared payload into the
+/// chosen thread, then pops with the participant name for the toast.
+class _ForwardPicker extends StatefulWidget {
+  const _ForwardPicker({
+    required this.messages,
+    required this.currentConversationId,
+    required this.payload,
+  });
+
+  final MessagesService messages;
+  final int currentConversationId;
+  final String payload;
+
+  @override
+  State<_ForwardPicker> createState() => _ForwardPickerState();
+}
+
+class _ForwardPickerState extends State<_ForwardPicker> {
+  List<Conversation> _conversations = const [];
+  bool _loading = true;
+  String? _error;
+  int? _sendingId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await widget.messages.conversations();
+      if (!mounted) return;
+      setState(() {
+        _conversations = [
+          for (final c in list)
+            if (c.id != widget.currentConversationId) c,
+        ];
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not load conversations.';
+      });
+    }
+  }
+
+  Future<void> _send(Conversation conversation) async {
+    if (_sendingId != null) return;
+    setState(() {
+      _sendingId = conversation.id;
+      _error = null;
+    });
+    try {
+      await widget.messages.send(conversation.id, widget.payload);
+      if (!mounted) return;
+      Navigator.of(context).pop(conversation.participantName);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sendingId = null;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _sendingId = null;
+        _error = 'Could not forward the message. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(child: AppSpinner(size: 22)),
+      );
+    }
+    if (_conversations.isEmpty) {
+      return AppEmptyState(
+        icon: FontAwesomeIcons.solidCommentDots,
+        title: _error ?? 'No other conversations',
+        message: _error ?? 'Start a conversation from a member profile first.',
+        actionLabel: _error == null ? null : 'Try again',
+        onAction: _error == null ? null : _load,
+        compact: true,
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_error != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: palette.error.withValues(alpha: 0.09),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.error.withValues(alpha: 0.2)),
+            ),
+            child: Text(
+              _error!,
+              style: TextStyle(color: palette.error, fontSize: 12.5),
+            ),
+          ),
+        Flexible(
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            itemCount: _conversations.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 6),
+            itemBuilder: (context, index) {
+              final conversation = _conversations[index];
+              final sending = _sendingId == conversation.id;
+              final avatarUrl = resolveAvatarUrl(
+                AppConfig.apiBaseUrl,
+                conversation.participantAvatar,
+              );
+              return InkWell(
+                onTap: _sendingId == null ? () => _send(conversation) : null,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  child: Row(
+                    children: [
+                      EnclavdAvatar(
+                        size: 38,
+                        url: avatarUrl,
+                        rank: conversation.participantRank,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              conversation.participantName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (conversation.lastMessage.isNotEmpty)
+                              Text(
+                                conversation.lastMessage,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      sending
+                          ? const AppSpinner(size: 18)
+                          : FaIcon(
+                              FontAwesomeIcons.solidPaperPlane,
+                              size: 14,
+                              color: palette.link,
+                            ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChatHeader extends StatelessWidget {
+  const _ChatHeader({
+    required this.name,
+    required this.avatar,
+    required this.rank,
+    required this.online,
+    required this.blocked,
+    this.onTap,
+  });
+
+  final String name;
+  final String? avatar;
+  final String? rank;
+  final bool online;
+  final bool blocked;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final light = Theme.of(context).brightness == Brightness.light;
+    final status = blocked ? 'Blocked' : (online ? 'Online' : 'Offline');
+    final statusColor = blocked
+        ? palette.error
+        : online
+            ? (light ? const Color(0xFF15803D) : const Color(0xFF4ADE80))
+            : palette.textSecondary;
+    final dotColor = blocked
+        ? palette.error
+        : online
+            ? const Color(0xFF22C55E)
+            : palette.textSecondary.withValues(alpha: 0.55);
+    final avatarUrl =
+        avatar == null ? null : resolveAvatarUrl(AppConfig.apiBaseUrl, avatar!);
+
+    return Row(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 11),
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: avatarUrl == null
+                ? Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: palette.card,
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Center(
+                      child: FaIcon(
+                        FontAwesomeIcons.solidUser,
+                        size: 15,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  )
+                : EnclavdAvatar(size: 36, url: avatarUrl, rank: rank),
+          ),
+        ),
+        Expanded(
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: dotColor,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        status,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: statusColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DayBreak {
+  const _DayBreak(this.label);
+
+  final String label;
+}
+
+class _DayDivider extends StatelessWidget {
+  const _DayDivider({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    if (label.isEmpty) return const SizedBox(height: 8);
+    final palette = context.enclavd;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Expanded(child: Divider(height: 1, color: palette.divider)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              label.toUpperCase(),
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+          Expanded(child: Divider(height: 1, color: palette.divider)),
+        ],
+      ),
+    );
+  }
+}
+
+class _JumpToLatest extends StatelessWidget {
+  const _JumpToLatest({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return Semantics(
+      button: true,
+      label: 'Jump to latest messages',
+      child: Material(
+        color: palette.card,
+        elevation: 3,
+        shadowColor: Colors.black26,
+        shape: CircleBorder(side: BorderSide(color: palette.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Center(
+              child: FaIcon(
+                FontAwesomeIcons.anglesDown,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyThread extends StatelessWidget {
+  const _EmptyThread(
+      {required this.avatar, required this.rank, this.onViewProfile});
+
+  final String? avatar;
+  final String? rank;
+  final VoidCallback? onViewProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final avatarUrl =
+        avatar == null ? null : resolveAvatarUrl(AppConfig.apiBaseUrl, avatar!);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (avatarUrl != null)
+                EnclavdAvatar(size: 72, url: avatarUrl, rank: rank)
+              else
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: palette.card,
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Center(
+                    child: FaIcon(
+                      FontAwesomeIcons.solidUser,
+                      size: 26,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 18),
+              Text(
+                'No messages yet',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Send a message to start the conversation.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+              if (onViewProfile != null) ...[
+                const SizedBox(height: 18),
+                AppButton(
+                  label: 'View profile',
+                  icon: FontAwesomeIcons.user,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.small,
+                  onPressed: onViewProfile,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatSkeleton extends StatelessWidget {
+  const _ChatSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+      children: const [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ShimmerBox(width: 188, height: 42, borderRadius: 18),
+        ),
+        SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ShimmerBox(width: 246, height: 58, borderRadius: 18),
+        ),
+        SizedBox(height: 18),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ShimmerBox(width: 152, height: 42, borderRadius: 18),
+        ),
+        SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ShimmerBox(width: 212, height: 54, borderRadius: 18),
+        ),
+        SizedBox(height: 18),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ShimmerBox(width: 132, height: 40, borderRadius: 18),
+        ),
+        SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ShimmerBox(width: 228, height: 66, borderRadius: 18),
+        ),
+      ],
     );
   }
 }
@@ -901,6 +2010,10 @@ class _MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.expanded,
     this.onTap,
+    this.onLongPress,
+    this.onReply,
+    this.onForward,
+    this.onReact,
     this.onDeleteMe,
     this.onDeleteEveryone,
   });
@@ -908,79 +2021,120 @@ class _MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final bool isMine;
 
-  /// The click-to-reveal row (time + delete options) is visible.
+  /// The click-to-reveal row (time + actions) is visible.
   final bool expanded;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onReply;
+  final VoidCallback? onForward;
+  final ValueChanged<String>? onReact;
   final VoidCallback? onDeleteMe;
   final VoidCallback? onDeleteEveryone;
 
   @override
   Widget build(BuildContext context) {
-    final maxWidth = MediaQuery.of(context).size.width * 0.7; // site max-w 70%
-    final tombstone = message.deletedForEveryone;
+    final palette = context.enclavd;
     final light = Theme.of(context).brightness == Brightness.light;
+    final maxWidth = math.min(MediaQuery.sizeOf(context).width * 0.78, 520.0);
+    final tombstone = message.deletedForEveryone;
+    final content = _MessageContent.parse(message.message);
     final bubbleText = tombstone
         ? (isMine ? 'You deleted this message' : 'This message was deleted')
-        : message.message;
+        : content.body;
+
+    final fill = tombstone
+        ? palette.cardSecondary
+        : isMine
+            ? (light ? const Color(0xFF2563EB) : const Color(0xFF1D4ED8))
+            : palette.card;
+    final ink = tombstone
+        ? palette.textSecondary
+        : isMine
+            ? Colors.white
+            : palette.textPrimary;
+
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        // Sent: rgba(30,58,138,0.8); received: white/10 over the dark
-        // list, soft cards (palette card) with an ink border over light;
-        // tombstones keep a faint shell so the row reads as a placeholder.
-        color: isMine
-            ? (tombstone ? const Color(0x661E3A8A) : const Color(0xCC1E3A8A))
-            : (tombstone
-                ? (light
-                    ? const Color(0x0D000000) // black/[0.05]
-                    : const Color(0x0AFFFFFF))
-                : (light ? context.enclavd.card : const Color(0x1AFFFFFF))),
-        border: (!isMine && light)
-            ? Border.all(color: context.enclavd.border)
-            : null,
+        color: fill,
+        border:
+            (tombstone || !isMine) ? Border.all(color: palette.border) : null,
         borderRadius: BorderRadius.only(
-          // Site: 1.5rem with the sender-side corner 0.5rem.
-          topLeft: Radius.circular(isMine ? 24 : 8),
-          topRight: Radius.circular(isMine ? 8 : 24),
-          bottomLeft: const Radius.circular(24),
-          bottomRight: const Radius.circular(24),
+          // Rounded bubbles with the sender-side top corner tucked in.
+          topLeft: Radius.circular(isMine ? 18 : 6),
+          topRight: Radius.circular(isMine ? 6 : 18),
+          bottomLeft: const Radius.circular(18),
+          bottomRight: const Radius.circular(18),
         ),
       ),
-      child: Text(
-        bubbleText,
-        style: TextStyle(
-          color: isMine
-              ? (tombstone ? const Color(0x80FFFFFF) : Colors.white)
-              : (tombstone
-                  ? (light
-                      ? context.enclavd.textSecondary
-                      : const Color(0x66E2E8F0))
-                  : (light
-                      ? context.enclavd.textPrimary
-                      : const Color(0xFFE2E8F0))), // slate-200 (site text)
-          fontSize: 15,
-          height: 1.3,
-          fontStyle: tombstone ? FontStyle.italic : FontStyle.normal,
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!tombstone && content.forwarded) ...[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FaIcon(
+                  FontAwesomeIcons.shareNodes,
+                  size: 9,
+                  color: ink.withValues(alpha: 0.7),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  'Forwarded',
+                  style: TextStyle(
+                    color: ink.withValues(alpha: 0.7),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+          ],
+          if (!tombstone && content.hasReply) ...[
+            _QuoteCard(
+              author: content.replyAuthor!,
+              text: content.replyText!,
+              isMine: isMine,
+              light: light,
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            bubbleText,
+            style: TextStyle(
+              color: ink,
+              fontSize: 14.5,
+              height: 1.38,
+              fontStyle: tombstone ? FontStyle.italic : FontStyle.normal,
+            ),
+          ),
+          if (!tombstone && message.reactions.isNotEmpty)
+            _ReactionRow(
+              reactions: message.reactions,
+              isMine: isMine,
+              onTap: onReact,
+            ),
+        ],
       ),
     );
 
-    // Reveal-on-click row (web .message-meta): the datetime sits on its
-    // own line (with the receipt for sent messages) and the delete
-    // options render BELOW it as small icon buttons, spaced so they
-    // cannot be mis-tapped. Tombstones reveal nothing.
+    // Reveal-on-click row: the datetime sits on its own line (with the
+    // receipt for sent messages) and the actions render BELOW it as small
+    // chips. Tombstones reveal nothing.
     Widget? metaRow;
     if (expanded && !tombstone) {
-      // Time + receipts sit under the bubble, so they follow the list
-      // background, not the bubble fill.
-      final metaInk =
-          light ? context.enclavd.textSecondary : const Color(0x99FFFFFF);
+      final metaInk = palette.textSecondary;
       final timeLine = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(formatMessageTime(message.createdAt),
-              style: TextStyle(fontSize: 10, color: metaInk)),
+          Text(
+            formatMessageTime(message.createdAt),
+            style: TextStyle(fontSize: 10.5, color: metaInk),
+          ),
           if (isMine) ...[
             const SizedBox(width: 8),
             FaIcon(
@@ -989,59 +2143,67 @@ class _MessageBubble extends StatelessWidget {
                   : FontAwesomeIcons.check,
               key: ValueKey('receipt-${message.id}'),
               size: 10,
-              color: message.isRead == true
-                  ? (light
-                      ? const Color(0xFF2563EB) // blue-600 (seen)
-                      : const Color(0xFF60A5FA)) // blue-400 (seen)
-                  : metaInk,
+              color: message.isRead == true ? palette.link : metaInk,
             ),
           ],
         ],
       );
 
       final actionChildren = <Widget>[];
-      void addAction(String label, Color color, VoidCallback? onTap) {
+      void addAction(
+        FaIconData icon,
+        String label,
+        Color color,
+        VoidCallback? onTap,
+      ) {
         if (onTap == null) return;
-        if (actionChildren.isNotEmpty) {
-          actionChildren.add(const SizedBox(width: 10));
-        }
         actionChildren.add(GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                  color: light
-                      ? context.enclavd.border
-                      : const Color(0x26FFFFFF)), // white/15
+              color: palette.card,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: palette.border),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                FaIcon(FontAwesomeIcons.trash, size: 10, color: color),
+                FaIcon(icon, size: 10, color: color),
                 const SizedBox(width: 5),
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        height: 1.2,
-                        color: color)),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    height: 1.2,
+                    color: color,
+                  ),
+                ),
               ],
             ),
           ),
         ));
       }
 
+      addAction(FontAwesomeIcons.reply, 'Reply', metaInk, onReply);
+      addAction(FontAwesomeIcons.shareNodes, 'Forward', metaInk, onForward);
+      addAction(FontAwesomeIcons.copy, 'Copy', metaInk, () {
+        Clipboard.setData(ClipboardData(text: content.body));
+      });
       addAction(
-          'Delete for me',
-          light ? context.enclavd.textSecondary : const Color(0xCCFFFFFF),
-          onDeleteMe);
+        FontAwesomeIcons.solidTrashCan,
+        'Delete for me',
+        palette.textSecondary,
+        onDeleteMe,
+      );
       addAction(
-          'Delete for everyone',
-          light ? const Color(0xFFDC2626) : const Color(0xFFFCA5A5),
-          onDeleteEveryone);
+        FontAwesomeIcons.solidTrashCan,
+        'Delete for everyone',
+        palette.error,
+        onDeleteEveryone,
+      );
 
       metaRow = Padding(
         padding: EdgeInsets.only(top: 3, right: isMine ? 2 : 0),
@@ -1054,8 +2216,10 @@ class _MessageBubble extends StatelessWidget {
             if (actionChildren.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: isMine ? WrapAlignment.end : WrapAlignment.start,
                   children: actionChildren,
                 ),
               ),
@@ -1065,14 +2229,16 @@ class _MessageBubble extends StatelessWidget {
     }
 
     final gesture = GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: bubble,
     );
 
     if (isMine) {
-      // Check = sent, double-check blue-400 = seen. The receipt sits
-      // pinned to the bubble while collapsed and moves into the reveal
-      // row once expanded; tombstones carry no receipts at all.
+      // Check = sent, double-check in the link tone = seen. The receipt sits
+      // pinned to the bubble while collapsed and moves into the reveal row
+      // once expanded; tombstones carry no receipts at all.
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: Column(
@@ -1094,12 +2260,8 @@ class _MessageBubble extends StatelessWidget {
                       key: ValueKey('receipt-${message.id}'),
                       size: 11,
                       color: message.isRead == true
-                          ? (light
-                              ? const Color(0xFF2563EB) // blue-600 (seen)
-                              : const Color(0xFF60A5FA)) // blue-400 (seen)
-                          : (light
-                              ? context.enclavd.textSecondary
-                              : const Color(0x99FFFFFF)), // white/60 (sent)
+                          ? palette.link
+                          : palette.textSecondary,
                     ),
                   ),
                 ],
@@ -1118,6 +2280,140 @@ class _MessageBubble extends StatelessWidget {
         children: [
           gesture,
           if (metaRow != null) metaRow,
+        ],
+      ),
+    );
+  }
+}
+
+/// Quote card shown inside a reply bubble.
+class _QuoteCard extends StatelessWidget {
+  const _QuoteCard({
+    required this.author,
+    required this.text,
+    required this.isMine,
+    required this.light,
+  });
+
+  final String author;
+  final String text;
+  final bool isMine;
+  final bool light;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    // The quote gets a contrasting surface per bubble so it never reads as
+    // more of the same colour: a neutral card on blue, a quieter inset on
+    // the grey bubble.
+    final Color surface;
+    final Color bar;
+    final Color authorColor;
+    final Color bodyColor;
+    if (isMine) {
+      surface = light ? Colors.white : palette.card;
+      bar = light ? palette.link : Colors.white.withValues(alpha: 0.7);
+      authorColor = light ? palette.link : Colors.white;
+      bodyColor = light
+          ? palette.textPrimary.withValues(alpha: 0.9)
+          : Colors.white.withValues(alpha: 0.88);
+    } else {
+      surface = palette.background.withValues(alpha: light ? 0.55 : 0.6);
+      bar = palette.link;
+      authorColor = palette.link;
+      bodyColor = palette.textPrimary.withValues(alpha: 0.85);
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border(left: BorderSide(color: bar, width: 3)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            author,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: authorColor,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            text,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: bodyColor,
+              fontSize: 12.5,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Aggregated reaction pills under a bubble.
+class _ReactionRow extends StatelessWidget {
+  const _ReactionRow({
+    required this.reactions,
+    required this.isMine,
+    this.onTap,
+  });
+
+  final List<MessageReaction> reactions;
+  final bool isMine;
+  final ValueChanged<String>? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 5,
+        runSpacing: 4,
+        children: [
+          for (final reaction in reactions)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap == null ? null : () => onTap!(reaction.emoji),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isMine
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : palette.cardSecondary,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: reaction.mine
+                        ? (isMine ? Colors.white : palette.link)
+                        : (isMine
+                            ? Colors.white.withValues(alpha: 0.22)
+                            : palette.border),
+                    width: reaction.mine ? 1.2 : 1,
+                  ),
+                ),
+                child: Text(
+                  reaction.count > 1
+                      ? '${reaction.emoji} ${reaction.count}'
+                      : reaction.emoji,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.2,
+                    color: isMine ? Colors.white : palette.textPrimary,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
