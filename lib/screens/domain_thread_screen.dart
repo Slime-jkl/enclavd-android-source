@@ -76,6 +76,19 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
   // Reply pagination: fixed 20-row pages over the oldest-first reply list
   static const int _repliesPerPage = 20;
 
+  /// Forum replies are a flat, oldest-first list. The API already orders by
+  /// date; sorting locally keeps newly appended replies and any API drift in
+  /// the same order. IDs break ties and cover older rows without a raw time.
+  static int _byReplyDate(Comment a, Comment b) {
+    final at = a.createdAtUtc;
+    final bt = b.createdAtUtc;
+    if (at.isNotEmpty && bt.isNotEmpty) {
+      final byTime = at.compareTo(bt);
+      if (byTime != 0) return byTime;
+    }
+    return a.id.compareTo(b.id);
+  }
+
   int _replyPage = 1;
   int _replyPages = 1;
 
@@ -238,7 +251,7 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _replies = result.comments;
+        _replies = [...result.comments]..sort(_byReplyDate);
         _replyPage = result.page;
         _replyPages = result.pages;
         _replyBusy = false;
@@ -260,10 +273,8 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
   }
 
   /// Reply to a reply: the composer opens with that reply as the target.
-  /// The reply nests under it (parentCommentId) and the card it produces
-  /// quotes it, read from the target itself rather than copied into the
-  /// text, so the quote is right however the reply was written and stays
-  /// right when the target is edited.
+  /// The posted reply still goes into the flat, date-ordered list; the
+  /// target is only referenced by parentCommentId, never nested visually.
   void _quoteReply(Comment reply) {
     setState(() {
       _quoting = reply;
@@ -304,7 +315,7 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
         // A retried send can answer with the row it already stored:
         // same id, so it must not paint a second card.
         if (!_replies.any((r) => r.id == comment.id)) {
-          _replies = [..._replies, comment];
+          _replies = [..._replies, comment]..sort(_byReplyDate);
         }
         _quoting = null;
         _jumpToRepliesEnd = true;
@@ -560,28 +571,24 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
                 ),
                 const SizedBox(height: 6),
               ],
-              // Flat reply list, oldest first. A reply that answers another one
-              // carries it as a quote card, resolved from its parent id, so rows
-              // never nest. Numbers stay global across pages: fixed 20-row pages,
-              // so the first row of page N is at (N - 1) * 20 + 1.
-              for (var i = 0; i < _replies.length; i++)
+              // Flat reply list, oldest first. A reply that answers another
+              // one stays at its own date position: no quote block, no nesting.
+              for (final reply in _replies)
                 _ForumReplyCard(
                   // The target takes the GlobalKey the scroll resolves.
-                  key: _replies[i].id == widget.highlightReplyId
+                  key: reply.id == widget.highlightReplyId
                       ? _highlightKey
-                      : ValueKey(_replies[i].id),
-                  reply: _replies[i],
-                  number: (_replyPage - 1) * _repliesPerPage + i + 1,
+                      : ValueKey(reply.id),
+                  reply: reply,
                   apiBaseUrl: AppConfig.apiBaseUrl,
                   onDelete: _deleteReply,
                   onEdit: _editReply,
                   onReply: _quoteReply,
-                  expanded: _replies[i].id == _expandedReplyId,
-                  highlighted: _replies[i].id == widget.highlightReplyId,
+                  expanded: reply.id == _expandedReplyId,
+                  highlighted: reply.id == widget.highlightReplyId,
                   onToggle: () => setState(() {
-                    _expandedReplyId = _expandedReplyId == _replies[i].id
-                        ? null
-                        : _replies[i].id;
+                    _expandedReplyId =
+                        _expandedReplyId == reply.id ? null : reply.id;
                   }),
                 ),
               if (_replyPages > 1)
@@ -881,7 +888,7 @@ class _ForumPostCardState extends State<_ForumPostCard>
                     ),
                     const SizedBox(width: 8),
                     RankBadge(rank: post.rank),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Text(
                       relativeTime(post.createdAt),
                       style: TextStyle(
@@ -1083,7 +1090,6 @@ class _ForumReplyCard extends StatefulWidget {
   const _ForumReplyCard({
     super.key,
     required this.reply,
-    required this.number,
     required this.apiBaseUrl,
     required this.onDelete,
     required this.onEdit,
@@ -1094,9 +1100,6 @@ class _ForumReplyCard extends StatefulWidget {
   });
 
   final Comment reply;
-
-  /// Reply number within the whole thread (continues across pages).
-  final int number;
   final String apiBaseUrl;
   final void Function(Comment) onDelete;
   final void Function(Comment) onEdit;
@@ -1326,7 +1329,7 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                       ),
                       const SizedBox(width: 7),
                       RankBadge(rank: reply.rank),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       Text(
                         relativeTime(reply.createdAtUtc),
                         style: TextStyle(
@@ -1335,8 +1338,8 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  // Quoted context renders as its own block; the reply's own
-                  // text follows (read-more clamps only the reply).
+                  // The target is quoted inline; the reply itself stays a
+                  // flat, date-ordered row rather than a nested child.
                   if (_quote != null) ...[
                     CommentQuoteCard(quote: _quote!),
                     const SizedBox(height: 8),
@@ -1365,24 +1368,11 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                     ),
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Row(
-                      children: [
-                        CommentActionsBar(
-                          commentId: reply.id,
-                          isOwner: reply.isOwner,
-                          onReply: () => widget.onReply(reply),
-                          onEdit: () => widget.onEdit(reply),
-                        ),
-                        const Spacer(),
-                        Text(
-                          '#${widget.number}',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontFamily: 'monospace',
-                            color: context.enclavd.textSecondary,
-                          ),
-                        ),
-                      ],
+                    child: CommentActionsBar(
+                      commentId: reply.id,
+                      isOwner: reply.isOwner,
+                      onReply: () => widget.onReply(reply),
+                      onEdit: () => widget.onEdit(reply),
                     ),
                   ),
                 ],
@@ -1598,12 +1588,10 @@ class _ThreadSkeleton extends StatelessWidget {
                       ShimmerBox(width: 112, height: 13),
                       SizedBox(width: 8),
                       ShimmerBox(width: 52, height: 17, borderRadius: 5),
-                      Spacer(),
+                      SizedBox(width: 8),
                       ShimmerBox(width: 24, height: 9),
                     ],
                   ),
-                  SizedBox(height: 7),
-                  ShimmerBox(width: 80, height: 9),
                 ],
               ),
             ),
@@ -1659,7 +1647,7 @@ class _ThreadSkeleton extends StatelessWidget {
                         ShimmerBox(width: 84, height: 12),
                         SizedBox(width: 7),
                         ShimmerBox(width: 48, height: 14, borderRadius: 4),
-                        Spacer(),
+                        SizedBox(width: 8),
                         ShimmerBox(width: 22, height: 9),
                       ],
                     ),

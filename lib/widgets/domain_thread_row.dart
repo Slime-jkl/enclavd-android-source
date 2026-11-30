@@ -188,7 +188,10 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
               ),
               if (mediaUrl != null) ...[
                 const SizedBox(height: 10),
-                _ThreadMedia(url: mediaUrl, count: gallery.length),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _ThreadMedia(url: mediaUrl, count: gallery.length),
+                ),
               ],
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
@@ -357,8 +360,9 @@ class _LikeButton extends StatelessWidget {
   }
 }
 
-/// Full-width media band. The image spans the feed edge-to-edge; text rows
-/// above and below keep their reading inset.
+/// Media band for an image-led thread. It uses the feed width, inset from the
+/// screen edges, with rounded corners; text rows keep the tighter reading
+/// inset above and below.
 class _ThreadMedia extends StatelessWidget {
   const _ThreadMedia({required this.url, required this.count});
 
@@ -367,52 +371,55 @@ class _ThreadMedia extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          EnclavdImage(
-            url,
-            fit: BoxFit.cover,
-            errorAsset: 'assets/images/no-image.jpg',
-          ),
-          if (count > 1)
-            Positioned(
-              right: 10,
-              bottom: 10,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.68),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const FaIcon(
-                        FontAwesomeIcons.solidImages,
-                        size: 10,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '$count',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          height: 1,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            EnclavdImage(
+              url,
+              fit: BoxFit.cover,
+              errorAsset: 'assets/images/no-image.jpg',
+            ),
+            if (count > 1)
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.68),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const FaIcon(
+                          FontAwesomeIcons.solidImages,
+                          size: 10,
                           color: Colors.white,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 3),
+                        Text(
+                          '$count',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            height: 1,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

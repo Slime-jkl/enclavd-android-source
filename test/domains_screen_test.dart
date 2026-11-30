@@ -268,6 +268,8 @@ void main() {
     final previewSize = tester.getSize(previewFinder);
     expect(previewSize.width, greaterThan(250));
     expect(previewSize.height, greaterThan(100));
+    expect(tester.getTopLeft(previewFinder).dx, greaterThan(0));
+    expect(tester.getTopRight(previewFinder).dx, lessThan(800));
 
     final excerpt = tester.widget<Text>(find.text('Title line Body text here'));
     expect(excerpt.maxLines, 2);

@@ -168,7 +168,8 @@ Comment _reply(int id, String text,
         String? parentName,
         String? parentExcerpt,
         String username = '',
-        String nameColor = 'text-gray-400'}) =>
+        String nameColor = 'text-gray-400',
+        String createdAtUtc = '5m'}) =>
     Comment(
       id: id,
       postId: 218,
@@ -179,7 +180,7 @@ Comment _reply(int id, String text,
       nameColor: nameColor,
       hasWarnings: warnings,
       createdAt: '5m',
-      createdAtUtc: '5m', // raw db string the time badge renders
+      createdAtUtc: createdAtUtc, // raw db string the time badge renders
       content: text,
       isOwner: own,
       rank: rank,
@@ -235,8 +236,8 @@ void main() {
     expect(find.text('2 REPLIES'), findsOneWidget);
     expect(find.text('First reply'), findsOneWidget);
     expect(find.text('Second reply'), findsOneWidget);
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('#2'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^#\d+$')), findsNothing,
+        reason: 'replies are stacked, not numbered');
     // Composer is hidden until the Reply button reveals it.
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.byKey(const Key('replyToggle')));
@@ -418,11 +419,12 @@ void main() {
     expect(find.text('My typo'), findsNothing);
   });
 
-  testWidgets('a reply quotes the reply it answers', (tester) async {
+  testWidgets('a reply to another reply shows the quote but stays flat',
+      (tester) async {
     final social = _FakeSocial(replies: [
       _reply(1, 'First reply'),
       // The server resolves the target from parent_comment_id, so the row
-      // quotes it without carrying any prefix in its own text.
+      // can quote it without carrying any prefix in its own text.
       _reply(2, 'Agreed!',
           parent: 1, parentName: 'Someone', parentExcerpt: 'First reply'),
     ]);
@@ -434,22 +436,39 @@ void main() {
     )));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // 'First reply' appears twice: the root card + the quote card's preview.
+    // 'First reply' appears twice: the original reply + the quote subtitle.
     expect(find.text('First reply'), findsNWidgets(2));
     expect(find.text('Agreed!'), findsOneWidget);
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('#2'), findsOneWidget);
     expect(find.byType(CommentQuoteCard), findsOneWidget);
     expect(find.text('Replying to @Someone'), findsOneWidget);
 
-    // Flat list (locked): the quote card carries the context and the rows
-    // stay full-size cards at the same left edge. No tree, no rail.
+    // Flat list: no indentation, no tree rails, despite the quote.
     expect(find.byType(ThreadElbow), findsNothing);
     expect(find.byType(RailDrop), findsNothing);
     final rootLeft = tester.getTopLeft(find.text('First reply').first).dx;
     final replyLeft = tester.getTopLeft(find.text('Agreed!')).dx;
     expect((replyLeft - rootLeft).abs() < 1.0, isTrue,
         reason: 'replies are not indented into a tree');
+  });
+
+  testWidgets('replies are ordered by date, not API row order', (tester) async {
+    final social = _FakeSocial(replies: [
+      _reply(2, 'Later', createdAtUtc: '2026-08-30 12:00:00'),
+      _reply(1, 'Earlier', createdAtUtc: '2026-08-30 10:00:00'),
+    ]);
+    await tester.pumpWidget(wrap(DomainThreadScreen(
+      domains: _FakeDomains(_detail()),
+      postId: 218,
+      social: social,
+      posts: _FakePosts(),
+    )));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+        tester.getTopLeft(find.text('Earlier')).dy <
+            tester.getTopLeft(find.text('Later')).dy,
+        isTrue,
+        reason: 'the oldest reply is shown first');
   });
 
   testWidgets('a legacy quoted reply still renders its stored quote',
@@ -481,8 +500,8 @@ void main() {
       (tester) async {
     // 21 replies: the thread opens on page 1, and the notification-style
     // target on row 21 walks the screen forward to page 2. Row 21 answers
-    // row 1, which is on page 1: the row still renders (flat list) with the
-    // quote the server resolved for it.
+    // row 1, which is on page 1: the flat row still shows the quote the
+    // server resolved for it.
     final social = _FakeSocial(replies: [
       for (var n = 1; n <= 20; n++) _reply(n, 'Reply $n'),
       _reply(21, 'Orphan reply',
@@ -498,10 +517,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('Orphan reply'), findsOneWidget);
-    expect(find.text('#21'), findsOneWidget);
     expect(find.byType(CommentQuoteCard), findsOneWidget);
     expect(find.text('Replying to @Someone'), findsOneWidget);
-    // The target's own card is on page 1 and is not rendered; its text only
+    // The target's own row is on page 1 and is not rendered; its text only
     // shows up as the quote card's excerpt.
     expect(find.text('Reply 1'), findsOneWidget);
     expect(find.text('Reply 20'), findsNothing);
@@ -570,7 +588,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // 45 replies -> 3 pages (20/20/5). The target sits on page 2 (#31), one
+    // 45 replies -> 3 pages (20/20/5). The target sits on page 2 (reply 31), one
     // page forward from where the thread opens, so it has to page to it.
     final social = _FakeSocial(replies: [
       for (var n = 1; n <= 45; n++) _reply(n, 'Reply $n'),
@@ -636,16 +654,14 @@ void main() {
     )));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // Page 1: rows #1..#20; pager bars top and bottom.
+    // Page 1: replies 1..20; pager bars top and bottom.
     expect(social.pageRequests, [1], reason: 'open must fetch the first page');
     expect(find.text('Reply 1'), findsOneWidget);
     expect(find.text('Reply 20'), findsOneWidget);
     expect(find.text('Reply 21'), findsNothing);
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('#20'), findsOneWidget);
     expect(find.text('Page 1 of 3'), findsNWidgets(2));
 
-    // Next walks to page 2 (#21..), then page 3 (#41..#45).
+    // Next walks to page 2 (replies 21..), then page 3 (replies 41..45).
     await tester.tap(find.byTooltip('Newer replies').first);
     await tester.pump(const Duration(milliseconds: 50));
     expect(social.pageRequests, [1, 2]);
@@ -784,7 +800,7 @@ void main() {
     expect((body.dx - name.dx).abs() < 1.0, isTrue,
         reason: 'reply body aligns with the username');
 
-    // Reply time shares the single identity line, near the right edge.
+    // Reply time follows the rank badge on the same line, with no spacer.
     final time = tester.getTopLeft(find.text('5m'));
     final badge = tester.getTopLeft(find.text('Member'));
     expect((time.dy - badge.dy).abs() <= 12, isTrue,
@@ -792,7 +808,9 @@ void main() {
     expect((time.dy - name.dy).abs() <= 12, isTrue,
         reason: 'reply time shares the username line');
     expect(time.dx > tester.getTopRight(find.text('Someone')).dx, isTrue,
-        reason: 'reply time sits at the end of the identity line');
+        reason: 'reply time follows the username');
+    expect(time.dx - tester.getTopRight(find.text('Member')).dx <= 16, isTrue,
+        reason: 'reply time hugs the rank badge, with no dead gap');
 
     // The OP follows the same one-line identity layout.
     final opTime = tester.getTopLeft(find.text(relativeTime(_opCreatedAt)));
@@ -803,7 +821,9 @@ void main() {
     expect((opTime.dy - opName.dy).abs() <= 12, isTrue,
         reason: 'OP time shares the username line');
     expect(opTime.dx > tester.getTopRight(find.text('Developer')).dx, isTrue,
-        reason: 'OP time sits at the end of the identity line');
+        reason: 'OP time follows the username');
+    expect(opTime.dx - tester.getTopRight(find.text('SysOp')).dx <= 16, isTrue,
+        reason: 'OP time hugs the rank badge, with no dead gap');
   });
 
   testWidgets('reply on another reply quotes it in the composer and on send',
@@ -827,7 +847,7 @@ void main() {
     expect(find.byKey(const Key('comment-delete-1')), findsNothing);
     await pickAction(tester, 1, 'reply');
 
-    // Quote banner names the target above the composer (card + banner = two occurrences).
+    // Quote banner names the target above the composer.
     expect(find.text('Replying to @Someone'), findsOneWidget);
     expect(find.text('First reply'), findsNWidgets(2));
 
@@ -842,7 +862,7 @@ void main() {
     // quote, so nothing is prefixed onto it.
     expect(social.sent, ['Agreed!']);
     expect(social.sentParents, [1]);
-    // The sent reply lands as a flat card quoting the context the server
+    // The sent reply lands as a flat row quoting the context the server
     // resolved for it. The composer banner is gone again, so the card's
     // header is the only "Replying to" text.
     expect(find.byType(CommentQuoteCard), findsOneWidget);
@@ -899,7 +919,7 @@ void main() {
     expect(social.sent, ['Agreed!', 'Second reply']);
   });
 
-  testWidgets('reply chains render as separate flat cards, all numbered',
+  testWidgets('reply chains render as separate flat rows, unnumbered',
       (tester) async {
     // Tall viewport: full-width body cards stack high; all three must
     // be built (no lazy disposal) so their texts stay findable.
@@ -920,14 +940,11 @@ void main() {
     )));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // Every reply is its own full-width card with its own number; the list
-    // stays flat (no rail, no count toggle) and these rows carry no quote.
+    // Every reply is its own full-width row; no numbering, the list stays
+    // flat (no rail, no count toggle) and these rows carry no quote.
     expect(find.text('Root reply'), findsOneWidget);
     expect(find.text('Child reply'), findsOneWidget);
     expect(find.text('Grandchild reply'), findsOneWidget);
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('#2'), findsOneWidget);
-    expect(find.text('#3'), findsOneWidget);
     expect(find.text('3 REPLIES'), findsOneWidget);
     expect(find.byType(ThreadElbow), findsNothing);
     expect(find.byType(RailDrop), findsNothing);
