@@ -68,6 +68,8 @@ class Comment {
     this.parentExcerpt,
     this.rank = '',
     this.createdAtUtc = '',
+    this.likeCount = 0,
+    this.userLiked = false,
   });
 
   final int id;
@@ -97,6 +99,11 @@ class Comment {
   final String createdAtUtc;
   final String rank;
 
+  /// Comment likes. The API folds these into every comment row; older
+  /// payloads (prod before the feature) simply omit them and land on 0.
+  final int likeCount;
+  final bool userLiked;
+
   /// The server folds a banned author's rank into the Blocked style, whose
   /// `name_color` carries Tailwind's `line-through`; mirror that in the cards.
   bool get isBlocked => nameColor.contains('line-through');
@@ -120,6 +127,30 @@ class Comment {
         parentExcerpt: parentExcerpt,
         rank: rank,
         createdAtUtc: createdAtUtc,
+        likeCount: likeCount,
+        userLiked: userLiked,
+      );
+
+  /// The same row after a like toggle: only the heart state changes.
+  Comment withLike(int likeCount, bool userLiked) => Comment(
+        id: id,
+        postId: postId,
+        userId: userId,
+        username: username,
+        profilePictureUrl: profilePictureUrl,
+        personalityType: personalityType,
+        nameColor: nameColor,
+        hasWarnings: hasWarnings,
+        createdAt: createdAt,
+        content: content,
+        isOwner: isOwner,
+        parentCommentId: parentCommentId,
+        parentUsername: parentUsername,
+        parentExcerpt: parentExcerpt,
+        rank: rank,
+        createdAtUtc: createdAtUtc,
+        likeCount: likeCount,
+        userLiked: userLiked,
       );
 
   factory Comment.fromJson(Map<String, dynamic> json) => Comment(
@@ -148,6 +179,8 @@ class Comment {
         rank: (json['rank'] as String?)?.isNotEmpty == true
             ? json['rank'] as String
             : _rankFromNameColor(json['name_color'] as String? ?? ''),
+        likeCount: (json['like_count'] as num?)?.toInt() ?? 0,
+        userLiked: json['user_liked'] as bool? ?? false,
       );
 }
 
@@ -428,6 +461,16 @@ class SocialService {
   /// Toggles a like on a post. Returns the server's authoritative state.
   Future<LikeResult> toggleLike(int postId) async {
     final json = await _api.postJson('/api/v1/likes', {'post_id': postId});
+    return LikeResult.fromJson(json);
+  }
+
+  /// Toggles a like on a comment (feed comment or domain reply). The
+  /// comments endpoint carries the action so both card types share it.
+  Future<LikeResult> toggleCommentLike(int commentId) async {
+    final json = await _api.postJson(
+      '/api/v1/comments',
+      {'action': 'like', 'comment_id': commentId},
+    );
     return LikeResult.fromJson(json);
   }
 

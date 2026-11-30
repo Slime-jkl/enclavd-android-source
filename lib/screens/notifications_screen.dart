@@ -146,8 +146,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// Routes a tapped row to the screen the notice is about.
   ///
   /// A comment notice lands ON the comment: the forum thread for a domain
-  /// post, the full-screen comments for a feed post. A like has no comment
-  /// to land on, so it stops at the post itself.
+  /// post, the full-screen comments for a feed post. A post like has no
+  /// comment to land on, so it stops at the post itself.
   void _openNotification(AppNotification n) {
     final services = AppServices.current;
     switch (n.tapTarget) {
@@ -444,6 +444,11 @@ class _NotificationRow extends StatelessWidget {
           FontAwesomeIcons.reply,
           light ? const Color(0xFF2563EB) : const Color(0xFF60A5FA),
           'Reply',
+        ),
+      'comment-like' => (
+          FontAwesomeIcons.solidHeart,
+          palette.likeActive,
+          'Comment like',
         ),
       'comment-mention' => (
           FontAwesomeIcons.at,

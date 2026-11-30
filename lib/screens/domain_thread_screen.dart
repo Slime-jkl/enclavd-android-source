@@ -94,6 +94,9 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
 
   bool _replyBusy = false; // a page fetch is in flight
 
+  /// Reply ids with a like request in flight (a second tap is ignored).
+  final Set<int> _replyLikeBusy = {};
+
   final _repliesScroll = ScrollController();
   bool _jumpToRepliesEnd = false;
 
@@ -358,6 +361,38 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
     _replies = _replies.where((c) => !toDrop.contains(c.id)).toList();
   }
 
+  void _replaceReply(int id, Comment next) {
+    _replies = [
+      for (final r in _replies) r.id == id ? next : r,
+    ];
+  }
+
+  /// Optimistic like on one reply; the OP's own like counter is unrelated.
+  Future<void> _toggleReplyLike(Comment reply) async {
+    if (!_replyLikeBusy.add(reply.id)) return;
+    final liked = !reply.userLiked;
+    final count = liked
+        ? reply.likeCount + 1
+        : (reply.likeCount > 0 ? reply.likeCount - 1 : 0);
+    setState(() => _replaceReply(reply.id, reply.withLike(count, liked)));
+    try {
+      final result = await _social.toggleCommentLike(reply.id);
+      if (!mounted) return;
+      final current = _replies.firstWhere(
+        (r) => r.id == reply.id,
+        orElse: () => reply,
+      );
+      setState(() => _replaceReply(
+          reply.id, current.withLike(result.likeCount, result.liked)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _replaceReply(reply.id, reply));
+      _toast('Could not update the like.');
+    } finally {
+      _replyLikeBusy.remove(reply.id);
+    }
+  }
+
   Future<void> _deleteReply(Comment comment) async {
     try {
       final newCount = await _social.deleteComment(comment.id, widget.postId);
@@ -584,6 +619,7 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
                   onDelete: _deleteReply,
                   onEdit: _editReply,
                   onReply: _quoteReply,
+                  onLike: _toggleReplyLike,
                   expanded: reply.id == _expandedReplyId,
                   highlighted: reply.id == widget.highlightReplyId,
                   onToggle: () => setState(() {
@@ -1094,6 +1130,7 @@ class _ForumReplyCard extends StatefulWidget {
     required this.onDelete,
     required this.onEdit,
     required this.onReply,
+    required this.onLike,
     required this.expanded,
     required this.onToggle,
     this.highlighted = false,
@@ -1105,6 +1142,7 @@ class _ForumReplyCard extends StatefulWidget {
   final void Function(Comment) onEdit;
 
   final void Function(Comment) onReply;
+  final void Function(Comment) onLike;
 
   final bool expanded;
 
@@ -1373,6 +1411,9 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                       isOwner: reply.isOwner,
                       onReply: () => widget.onReply(reply),
                       onEdit: () => widget.onEdit(reply),
+                      likeCount: reply.likeCount,
+                      liked: reply.userLiked,
+                      onLike: () => widget.onLike(reply),
                     ),
                   ),
                 ],

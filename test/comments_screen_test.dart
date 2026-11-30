@@ -30,6 +30,7 @@ class _FakeSocial extends SocialService {
   final List<Comment> comments;
   final List<String> sent = [];
   final List<int?> sentParents = [];
+  final List<int> likedComments = [];
 
   @override
   Future<CommentPage> listComments(int postId,
@@ -65,6 +66,12 @@ class _FakeSocial extends SocialService {
       ),
       3,
     );
+  }
+
+  @override
+  Future<LikeResult> toggleCommentLike(int commentId) async {
+    likedComments.add(commentId);
+    return const LikeResult(action: 'liked', likeCount: 1);
   }
 
   @override
@@ -150,6 +157,30 @@ void main() {
         theme: buildEnclavdTheme(),
         home: child,
       );
+
+  testWidgets('a comment heart toggles its like through the API',
+      (tester) async {
+    final social = _FakeSocial(comments: [_comment(1, 'Root comment')]);
+    await tester.pumpWidget(wrap(CommentsScreen(
+      postId: _post().id,
+      initialCount: _post().commentCount,
+      social: social,
+      apiBaseUrl: 'https://example.com',
+    )));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final heart = find.byKey(const Key('comment-like-1'));
+    expect(heart, findsOneWidget);
+    expect(
+        find.descendant(of: heart, matching: find.text('0')), findsOneWidget);
+
+    await tester.tap(heart);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(social.likedComments, [1]);
+    expect(
+        find.descendant(of: heart, matching: find.text('1')), findsOneWidget);
+  });
 
   testWidgets('nested replies start collapsed behind the count toggle',
       (tester) async {

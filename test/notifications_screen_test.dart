@@ -202,6 +202,26 @@ void main() {
     expect(findFa(FontAwesomeIcons.flag), findsOneWidget);
   });
 
+  testWidgets('a comment like leads with the filled heart', (tester) async {
+    final notifications = _FakeNotifications()
+      ..answer = [
+        _bundle(7, type: 'comment-like', message: 'alice liked your comment'),
+      ];
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildEnclavdTheme(light: false),
+      home: NotificationsScreen(
+        notifications: notifications,
+        realtime: RealtimeService(_client()),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('alice liked your comment'), findsOneWidget);
+    expect(findFa(FontAwesomeIcons.solidHeart), findsOneWidget);
+  });
+
   testWidgets('reaching the bottom appends the next page', (tester) async {
     final notifications = _FakeNotifications()
       ..answer = [for (var i = 1; i <= 20; i++) _bundle(i)]

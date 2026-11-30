@@ -112,6 +112,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
 
   int _commentCount = 0;
 
+  /// Comment ids with a like request in flight. A second tap is ignored
+  /// rather than racing the first toggle.
+  final Set<int> _likeBusy = {};
+
   /// Header post: handed in by the feed card, fetched on the notification
   /// path where only the id is known.
   Post? _post;
@@ -294,6 +298,39 @@ class _CommentsScreenState extends State<CommentsScreen> {
     _comments = _comments.where((c) => !toDrop.contains(c.id)).toList();
   }
 
+  void _replaceComment(int id, Comment next) {
+    _comments = [
+      for (final c in _comments) c.id == id ? next : c,
+    ];
+  }
+
+  /// Optimistic like: the heart flips now, the server's absolute count
+  /// reconciles it (and rolls back) when the request lands.
+  Future<void> _toggleCommentLike(Comment comment) async {
+    if (!_likeBusy.add(comment.id)) return;
+    final liked = !comment.userLiked;
+    final count = liked
+        ? comment.likeCount + 1
+        : (comment.likeCount > 0 ? comment.likeCount - 1 : 0);
+    setState(() => _replaceComment(comment.id, comment.withLike(count, liked)));
+    try {
+      final result = await widget.social.toggleCommentLike(comment.id);
+      if (!mounted) return;
+      final current = _comments.firstWhere(
+        (c) => c.id == comment.id,
+        orElse: () => comment,
+      );
+      setState(() => _replaceComment(
+          comment.id, current.withLike(result.likeCount, result.liked)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _replaceComment(comment.id, comment));
+      _toast('Could not update the like.');
+    } finally {
+      _likeBusy.remove(comment.id);
+    }
+  }
+
   Future<void> _deleteComment(Comment comment) async {
     setState(() {
       _dropCommentSubtree(comment.id);
@@ -411,6 +448,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                     onDelete: _deleteComment,
                     onEdit: _editComment,
                     onReply: _replyToComment,
+                    onLike: _toggleCommentLike,
                     apiBaseUrl: widget.apiBaseUrl,
                     highlightId: widget.highlightCommentId,
                   ),
