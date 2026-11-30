@@ -34,6 +34,7 @@ class CommentsSection extends StatefulWidget {
     required this.onDelete,
     required this.onEdit,
     required this.onReply,
+    required this.onLike,
     required this.apiBaseUrl,
     this.highlightId,
   });
@@ -48,6 +49,7 @@ class CommentsSection extends StatefulWidget {
   final void Function(Comment) onDelete;
   final void Function(Comment) onEdit;
   final void Function(Comment) onReply;
+  final void Function(Comment) onLike;
   final String apiBaseUrl;
 
   /// The comment the screen was opened ON (a notification tap): its row is
@@ -147,6 +149,7 @@ class _CommentsSectionState extends State<CommentsSection> {
             onDelete: widget.onDelete,
             onEdit: widget.onEdit,
             onReply: widget.onReply,
+            onLike: widget.onLike,
             expandedId: _expandedCommentId,
             onToggle: (id) => setState(() {
               _expandedCommentId = _expandedCommentId == id ? null : id;
@@ -335,6 +338,7 @@ class CommentThread extends StatelessWidget {
     required this.onDelete,
     required this.onEdit,
     required this.onReply,
+    required this.onLike,
     required this.expandedId,
     required this.onToggle,
     required this.nestedOpen,
@@ -350,6 +354,7 @@ class CommentThread extends StatelessWidget {
   final void Function(Comment) onDelete;
   final void Function(Comment) onEdit;
   final void Function(Comment) onReply;
+  final void Function(Comment) onLike;
   final int? expandedId;
   final void Function(int id) onToggle;
 
@@ -376,6 +381,7 @@ class CommentThread extends StatelessWidget {
       onDelete: onDelete,
       onEdit: onEdit,
       onReply: onReply,
+      onLike: onLike,
       expanded: root.id == expandedId,
       onToggle: () => onToggle(root.id),
       highlighted: root.id == highlightId,
@@ -432,6 +438,7 @@ class CommentThread extends StatelessWidget {
                             onDelete: onDelete,
                             onEdit: onEdit,
                             onReply: onReply,
+                            onLike: onLike,
                             expanded: children[i].id == expandedId,
                             onToggle: () => onToggle(children[i].id),
                             highlighted: children[i].id == highlightId,
@@ -472,6 +479,7 @@ class CommentRow extends StatefulWidget {
     required this.onDelete,
     required this.onEdit,
     required this.onReply,
+    required this.onLike,
     required this.expanded,
     required this.onToggle,
     this.replyToUsername,
@@ -484,6 +492,7 @@ class CommentRow extends StatefulWidget {
   final void Function(Comment) onEdit;
 
   final void Function(Comment) onReply;
+  final void Function(Comment) onLike;
 
   final bool expanded;
 
@@ -718,6 +727,9 @@ class _CommentRowState extends State<CommentRow> {
                         isOwner: comment.isOwner,
                         onReply: () => widget.onReply(comment),
                         onEdit: () => widget.onEdit(comment),
+                        likeCount: comment.likeCount,
+                        liked: comment.userLiked,
+                        onLike: () => widget.onLike(comment),
                       ),
                     ),
                   ),

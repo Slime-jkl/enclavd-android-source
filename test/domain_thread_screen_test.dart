@@ -51,6 +51,7 @@ class _FakeSocial extends SocialService {
   final List<int> pageRequests = [];
   final List<String> sent = [];
   final List<int?> sentParents = [];
+  final List<int> likedReplies = [];
 
   @override
   Future<ForumReplyPage> forumRepliesPage(int postId,
@@ -101,6 +102,12 @@ class _FakeSocial extends SocialService {
     );
     // OP declared 2 comments; the server returns the real total after insert (2 + 1).
     return (c, 3);
+  }
+
+  @override
+  Future<LikeResult> toggleCommentLike(int commentId) async {
+    likedReplies.add(commentId);
+    return const LikeResult(action: 'liked', likeCount: 1);
   }
 
   @override
@@ -247,6 +254,29 @@ void main() {
     expect(social.pageRequests, [1]);
     // Single-page threads skip the pager bars.
     expect(find.textContaining('Page '), findsNothing);
+  });
+
+  testWidgets('a reply heart toggles its like through the API', (tester) async {
+    final social = _FakeSocial(replies: [_reply(1, 'First reply')]);
+    await tester.pumpWidget(wrap(DomainThreadScreen(
+      domains: _FakeDomains(_detail()),
+      postId: 218,
+      social: social,
+      posts: _FakePosts(),
+    )));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final heart = find.byKey(const Key('comment-like-1'));
+    expect(heart, findsOneWidget);
+    expect(
+        find.descendant(of: heart, matching: find.text('0')), findsOneWidget);
+
+    await tester.tap(heart);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(social.likedReplies, [1]);
+    expect(
+        find.descendant(of: heart, matching: find.text('1')), findsOneWidget);
   });
 
   testWidgets('the OP carries the ignite and spends it', (tester) async {
