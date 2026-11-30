@@ -142,6 +142,16 @@ void main() {
     expect(n.groupId, 5, reason: 'a reply groups on its post id');
   });
 
+  test('a comment like lands on the comment it liked', () {
+    final n = AppNotification.fromJson(
+        _bundle(id: 7, type: 'comment-like', commentId: 471));
+    expect(n.isPostAttached, isTrue);
+    expect(n.hasComment, isTrue);
+    expect(n.tapTarget, NotificationTarget.comments,
+        reason: 'a feed comment opens its post ON the comment');
+    expect(n.groupId, 5, reason: 'comment likes group on their post id');
+  });
+
   test('a report reply opens the report thread', () {
     final n = AppNotification.fromJson(
         _bundle(id: 14, type: 'report-reply', contentId: 88, actors: 1));
