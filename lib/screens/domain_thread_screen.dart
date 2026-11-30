@@ -27,7 +27,7 @@ import '../widgets/error_view.dart';
 import '../widgets/ignite_button.dart';
 import '../widgets/ignite_flame_overlay.dart';
 import '../widgets/post_actions_sheet.dart';
-import '../widgets/post_card.dart'; // PostCardSkeleton, PostCarousel,
+import '../widgets/post_card.dart'; // PostCarousel
 // rankColorFromCssClass
 import '../widgets/rank_badge.dart';
 import '../widgets/replies_pager.dart';
@@ -75,6 +75,19 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
 
   // Reply pagination: fixed 20-row pages over the oldest-first reply list
   static const int _repliesPerPage = 20;
+
+  /// Forum replies are a flat, oldest-first list. The API already orders by
+  /// date; sorting locally keeps newly appended replies and any API drift in
+  /// the same order. IDs break ties and cover older rows without a raw time.
+  static int _byReplyDate(Comment a, Comment b) {
+    final at = a.createdAtUtc;
+    final bt = b.createdAtUtc;
+    if (at.isNotEmpty && bt.isNotEmpty) {
+      final byTime = at.compareTo(bt);
+      if (byTime != 0) return byTime;
+    }
+    return a.id.compareTo(b.id);
+  }
 
   int _replyPage = 1;
   int _replyPages = 1;
@@ -238,7 +251,7 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _replies = result.comments;
+        _replies = [...result.comments]..sort(_byReplyDate);
         _replyPage = result.page;
         _replyPages = result.pages;
         _replyBusy = false;
@@ -260,10 +273,8 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
   }
 
   /// Reply to a reply: the composer opens with that reply as the target.
-  /// The reply nests under it (parentCommentId) and the card it produces
-  /// quotes it, read from the target itself rather than copied into the
-  /// text, so the quote is right however the reply was written and stays
-  /// right when the target is edited.
+  /// The posted reply still goes into the flat, date-ordered list; the
+  /// target is only referenced by parentCommentId, never nested visually.
   void _quoteReply(Comment reply) {
     setState(() {
       _quoting = reply;
@@ -304,7 +315,7 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
         // A retried send can answer with the row it already stored:
         // same id, so it must not paint a second card.
         if (!_replies.any((r) => r.id == comment.id)) {
-          _replies = [..._replies, comment];
+          _replies = [..._replies, comment]..sort(_byReplyDate);
         }
         _quoting = null;
         _jumpToRepliesEnd = true;
@@ -471,125 +482,130 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
     }
     final post = _post;
     if (_loading || post == null) {
-      return ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        children: const [PostCardSkeleton()],
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: const _ThreadSkeleton(),
+        ),
       );
     }
-    return ListView(
-      controller: _repliesScroll,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      children: [
-        _ForumPostCard(
-          key: ValueKey(post.id),
-          post: post,
-          apiBaseUrl: AppConfig.apiBaseUrl,
-          social: _social,
-          onEditPost: _editPost,
-          onDeletePost: _deletePost,
-          onPostUpdated: _postUpdated,
-        ),
-        const SizedBox(height: 14),
-        // Reply composer at the top of the replies, hidden until the
-        // "Reply" button reveals it (site: comment_list card).
-        if (_composerOpen)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: context.enclavd.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: context.enclavd.border),
-            ),
-            child: _ReplyComposer(
-              controller: _replyController,
-              focusNode: _replyFocus,
-              sending: _replyLock.busy,
-              locked: _replyLock.locked,
-              onSend: _sendReply,
-              quote: _quoting,
-              onDismissQuote: _dismissQuote,
-            ),
-          ),
-        _RepliesHeader(count: post.commentCount, onReply: _toggleComposer),
-        if (_repliesLoading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
-            child: Center(child: ShimmerBox(width: 140, height: 20)),
-          )
-        else if (_repliesError != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(_repliesError!,
-                    style: TextStyle(
-                        fontSize: 12.5, color: context.enclavd.textSecondary)),
-                TextButton(
-                  onPressed: _loadReplies,
-                  child: const Text('Retry', style: TextStyle(fontSize: 12.5)),
-                ),
-              ],
-            ),
-          )
-        else if (_replies.isEmpty)
-          // Site empty state (domain_comment_list: "No replies yet.").
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            child: Center(
-              child: Text('No replies yet - start the discussion.',
-                  style: TextStyle(
-                      fontSize: 13, color: context.enclavd.textSecondary)),
-            ),
-          )
-        else ...[
-          // One pager above the first reply, one under the last. Single-
-          // page threads skip both so short discussions stay clean.
-          if (_replyPages > 1) ...[
-            RepliesPager(
-              page: _replyPage,
-              pages: _replyPages,
-              busy: _replyBusy,
-              onPage: _fetchReplyPage,
-            ),
-            const SizedBox(height: 6),
-          ],
-          // Flat reply list, oldest first. A reply that answers another one
-          // carries it as a quote card, resolved from its parent id, so rows
-          // never nest. Numbers stay global across pages: fixed 20-row pages,
-          // so the first row of page N is at (N - 1) * 20 + 1.
-          for (var i = 0; i < _replies.length; i++)
-            _ForumReplyCard(
-              // The target takes the GlobalKey the scroll resolves.
-              key: _replies[i].id == widget.highlightReplyId
-                  ? _highlightKey
-                  : ValueKey(_replies[i].id),
-              reply: _replies[i],
-              number: (_replyPage - 1) * _repliesPerPage + i + 1,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: ListView(
+          controller: _repliesScroll,
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 18),
+          children: [
+            _ForumPostCard(
+              key: ValueKey(post.id),
+              post: post,
               apiBaseUrl: AppConfig.apiBaseUrl,
-              onDelete: _deleteReply,
-              onEdit: _editReply,
-              onReply: _quoteReply,
-              expanded: _replies[i].id == _expandedReplyId,
-              highlighted: _replies[i].id == widget.highlightReplyId,
-              onToggle: () => setState(() {
-                _expandedReplyId =
-                    _expandedReplyId == _replies[i].id ? null : _replies[i].id;
-              }),
+              social: _social,
+              onEditPost: _editPost,
+              onDeletePost: _deletePost,
+              onPostUpdated: _postUpdated,
             ),
-          if (_replyPages > 1)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: RepliesPager(
-                page: _replyPage,
-                pages: _replyPages,
-                busy: _replyBusy,
-                onPage: _fetchReplyPage,
+            // Reply composer at the top of the replies, hidden until the
+            // "Reply" button reveals it (site: comment_list card).
+            if (_composerOpen)
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: context.enclavd.border),
+                  ),
+                ),
+                child: _ReplyComposer(
+                  controller: _replyController,
+                  focusNode: _replyFocus,
+                  sending: _replyLock.busy,
+                  locked: _replyLock.locked,
+                  onSend: _sendReply,
+                  quote: _quoting,
+                  onDismissQuote: _dismissQuote,
+                ),
               ),
-            ),
-        ],
-        const SizedBox(height: 12),
-      ],
+            _RepliesHeader(count: post.commentCount, onReply: _toggleComposer),
+            if (_repliesLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Center(child: ShimmerBox(width: 140, height: 20)),
+              )
+            else if (_repliesError != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(_repliesError!,
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: context.enclavd.textSecondary)),
+                    TextButton(
+                      onPressed: _loadReplies,
+                      child:
+                          const Text('Retry', style: TextStyle(fontSize: 12.5)),
+                    ),
+                  ],
+                ),
+              )
+            else if (_replies.isEmpty)
+              // Site empty state (domain_comment_list: "No replies yet.").
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text('No replies yet - start the discussion.',
+                      style: TextStyle(
+                          fontSize: 13, color: context.enclavd.textSecondary)),
+                ),
+              )
+            else ...[
+              // One pager above the first reply, one under the last. Single-
+              // page threads skip both so short discussions stay clean.
+              if (_replyPages > 1) ...[
+                RepliesPager(
+                  page: _replyPage,
+                  pages: _replyPages,
+                  busy: _replyBusy,
+                  onPage: _fetchReplyPage,
+                ),
+                const SizedBox(height: 6),
+              ],
+              // Flat reply list, oldest first. A reply that answers another
+              // one stays at its own date position: no quote block, no nesting.
+              for (final reply in _replies)
+                _ForumReplyCard(
+                  // The target takes the GlobalKey the scroll resolves.
+                  key: reply.id == widget.highlightReplyId
+                      ? _highlightKey
+                      : ValueKey(reply.id),
+                  reply: reply,
+                  apiBaseUrl: AppConfig.apiBaseUrl,
+                  onDelete: _deleteReply,
+                  onEdit: _editReply,
+                  onReply: _quoteReply,
+                  expanded: reply.id == _expandedReplyId,
+                  highlighted: reply.id == widget.highlightReplyId,
+                  onToggle: () => setState(() {
+                    _expandedReplyId =
+                        _expandedReplyId == reply.id ? null : reply.id;
+                  }),
+                ),
+              if (_replyPages > 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: RepliesPager(
+                    page: _replyPage,
+                    pages: _replyPages,
+                    busy: _replyBusy,
+                    onPage: _fetchReplyPage,
+                  ),
+                ),
+            ],
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -808,159 +824,156 @@ class _ForumPostCardState extends State<_ForumPostCard>
   }
 
   Widget _card(BuildContext context) {
+    final palette = context.enclavd;
     return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.enclavd.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.enclavd.border),
-      ),
+      padding: const EdgeInsets.only(top: 6, bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Author header: big avatar + name/rank/time, ... for own posts.
+          // One compact identity line: author, rank, age. The thread is the
+          // page, so the OP is not boxed into a card.
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               GestureDetector(
                 onTap: () => _openProfile(context, post.authorId),
                 child: EnclavdAvatar(
-                  size: 54,
+                  size: 42,
                   url: resolveMediaUrl(widget.apiBaseUrl,
                       avatarPath: post.profilePictureUrl),
                   rank: post.isBlocked ? 'Blocked' : post.rank,
                   square: true,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 11),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    // Rank line: badge left, time in the card's
-                    // top-right corner. Actions live behind a long press.
-                    Row(
-                      children: [
-                        RankBadge(rank: post.rank),
-                        const Spacer(),
-                        Text(
-                          relativeTime(post.createdAt),
-                          style: TextStyle(
-                              color: context.enclavd.textSecondary,
-                              fontSize: 11.5),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    // Username (rank color) + warnings hugging it; no
-                    // personality chip on domain pages.
-                    Row(
-                      children: [
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => _openProfile(context, post.authorId),
-                            child: Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    post.username,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: post.isBlocked
-                                          ? context.enclavd.rankName('Blocked')
-                                          : context.enclavd.rankName(post.rank),
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 15,
-                                      decoration: post.isBlocked
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      decorationColor:
-                                          context.enclavd.rankName('Blocked'),
-                                    ),
-                                  ),
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => _openProfile(context, post.authorId),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                post.username,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: post.isBlocked
+                                      ? palette.rankName('Blocked')
+                                      : palette.rankName(post.rank),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                  decoration: post.isBlocked
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  decorationColor: palette.rankName('Blocked'),
                                 ),
-                                if (post.warningCount > 0) ...[
-                                  const SizedBox(width: 6),
-                                  FaIcon(FontAwesomeIcons.triangleExclamation,
-                                      color: context.enclavd.warning, size: 13),
-                                  const SizedBox(width: 3),
-                                  Text('${post.warningCount}',
-                                      style: TextStyle(
-                                          color: context.enclavd.warning,
-                                          fontSize: 10)),
-                                ],
-                              ],
+                              ),
                             ),
-                          ),
+                            if (post.warningCount > 0) ...[
+                              const SizedBox(width: 6),
+                              FaIcon(FontAwesomeIcons.triangleExclamation,
+                                  color: palette.warning, size: 12),
+                              const SizedBox(width: 3),
+                              Text('${post.warningCount}',
+                                  style: TextStyle(
+                                      color: palette.warning, fontSize: 10)),
+                            ],
+                          ],
                         ),
-                      ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    RankBadge(rank: post.rank),
+                    const SizedBox(width: 8),
+                    Text(
+                      relativeTime(post.createdAt),
+                      style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          // Forums don't clamp the OP's content.
+          const SizedBox(height: 18),
+          // Forums don't clamp the OP's content. A little more leading than a
+          // feed row makes it read as the article the replies answer.
           Text.rich(
             TextSpan(children: _spans()),
             style: TextStyle(
-                color: context.enclavd.textPrimary,
-                fontSize: 14.5,
-                height: 1.45),
+                color: palette.textPrimary, fontSize: 16.5, height: 1.55),
           ),
           if (post.galleryImages.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             PostCarousel(post: post, apiBaseUrl: widget.apiBaseUrl),
           ],
-          const SizedBox(height: 14),
-          Divider(height: 1, color: context.enclavd.divider),
-          const SizedBox(height: 10),
-          // Action row: like (plain toggle) + comment count.
+          const SizedBox(height: 16),
+          Container(height: 1, color: palette.divider),
+          const SizedBox(height: 4),
           Row(
             children: [
-              InkWell(
-                onTap: _toggleLike,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                  child: Row(
-                    children: [
-                      FaIcon(
-                        FontAwesomeIcons.heart,
-                        size: 16,
-                        color: _liked
-                            ? context.enclavd.likeActive
-                            : context.enclavd.textSecondary,
+              Semantics(
+                button: true,
+                label: _liked ? 'Remove like' : 'Like thread',
+                child: InkWell(
+                  onTap: _toggleLike,
+                  borderRadius: BorderRadius.circular(6),
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minWidth: 44, minHeight: 40),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          FaIcon(
+                            FontAwesomeIcons.solidHeart,
+                            size: 17,
+                            color: _liked
+                                ? palette.likeActive
+                                : palette.textSecondary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '$_likeCount',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: _liked
+                                  ? palette.likeActive
+                                  : palette.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '$_likeCount',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: _liked
-                              ? context.enclavd.likeActive
-                              : context.enclavd.textPrimary,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 18),
-              FaIcon(FontAwesomeIcons.solidCommentDots,
-                  size: 15, color: context.enclavd.textSecondary),
-              const SizedBox(width: 6),
-              Text(
-                '${post.commentCount}',
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              const SizedBox(width: 16),
+              Semantics(
+                label: '${post.commentCount} comments',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FaIcon(FontAwesomeIcons.solidCommentDots,
+                        size: 15, color: palette.textSecondary),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${post.commentCount}',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 16),
               IgniteButton(
                 postId: post.id,
                 ignited: _ignited,
@@ -969,14 +982,14 @@ class _ForumPostCardState extends State<_ForumPostCard>
                 size: 20,
                 onResult: _onIgniteResult,
               ),
-              const Spacer(),
-              if (post.lastReplyAt != null && post.lastReplyUsername != null)
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 190),
+              if (post.lastReplyAt != null &&
+                  post.lastReplyUsername != null) ...[
+                const SizedBox(width: 12),
+                Expanded(
                   child: Text.rich(
                     TextSpan(
                       style: TextStyle(
-                          fontSize: 11, color: context.enclavd.textSecondary),
+                          fontSize: 10.5, color: palette.textSecondary),
                       children: [
                         TextSpan(
                             text:
@@ -986,8 +999,8 @@ class _ForumPostCardState extends State<_ForumPostCard>
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: post.lastReplyActive == 'false'
-                                ? context.enclavd.rankName('Blocked')
-                                : context.enclavd
+                                ? palette.rankName('Blocked')
+                                : palette
                                     .rankName(post.lastReplyRank ?? 'Member'),
                           ),
                         ),
@@ -995,10 +1008,14 @@ class _ForumPostCardState extends State<_ForumPostCard>
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
                   ),
                 ),
+              ],
             ],
           ),
+          const SizedBox(height: 8),
+          Container(height: 1, color: palette.divider),
         ],
       ),
     );
@@ -1021,49 +1038,45 @@ class _RepliesHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+      padding: const EdgeInsets.fromLTRB(0, 24, 0, 6),
       child: Row(
         children: [
-          FaIcon(FontAwesomeIcons.reply, size: 13, color: context.enclavd.link),
-          const SizedBox(width: 8),
           Text(
-            count == 1 ? '1 Reply' : '$count Replies',
+            count == 1 ? '1 REPLY' : '$count REPLIES',
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 10.5,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
+              letterSpacing: 1.3,
               color: context.enclavd.textSecondary,
             ),
           ),
           const Spacer(),
-          // Squared Reply button reveals the composer (site: comment
-          // list card header).
-          InkWell(
-            key: const Key('replyToggle'),
-            onTap: onReply,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: context.enclavd.cardSecondary,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: context.enclavd.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FaIcon(FontAwesomeIcons.reply,
-                      size: 11, color: context.enclavd.link),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Reply',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: context.enclavd.link,
+          Semantics(
+            button: true,
+            label: 'Write a reply',
+            child: InkWell(
+              key: const Key('replyToggle'),
+              onTap: onReply,
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FaIcon(FontAwesomeIcons.reply,
+                        size: 12, color: context.enclavd.link),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Reply',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: context.enclavd.link,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1077,7 +1090,6 @@ class _ForumReplyCard extends StatefulWidget {
   const _ForumReplyCard({
     super.key,
     required this.reply,
-    required this.number,
     required this.apiBaseUrl,
     required this.onDelete,
     required this.onEdit,
@@ -1088,9 +1100,6 @@ class _ForumReplyCard extends StatefulWidget {
   });
 
   final Comment reply;
-
-  /// Reply number within the whole thread (continues across pages).
-  final int number;
   final String apiBaseUrl;
   final void Function(Comment) onDelete;
   final void Function(Comment) onEdit;
@@ -1249,154 +1258,125 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
               )
           : null,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(14),
+        // A flat conversation row. The notification target keeps the same
+        // tint it always had, but wears it as a left rule rather than a
+        // floating card.
         decoration: BoxDecoration(
-          // The reply a notification landed on wears the tint + the accent
-          // border; every other card keeps the plain border.
           color: widget.highlighted
               ? Color.alphaBlend(const Color(0x1A3B82F6), context.enclavd.card)
-              : context.enclavd.card,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: widget.highlighted
-                ? context.enclavd.link
-                : context.enclavd.border,
+              : null,
+          border: Border(
+            left: widget.highlighted
+                ? BorderSide(color: context.enclavd.link, width: 2)
+                : BorderSide.none,
+            bottom: BorderSide(
+                color: context.enclavd.divider.withValues(alpha: 0.55)),
           ),
         ),
-        child: Column(
+        padding: EdgeInsets.fromLTRB(widget.highlighted ? 12 : 0, 14, 0, 12),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header: avatar + identity block, like the OP card.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GestureDetector(
-                  onTap: () => _openProfile(context, reply.userId),
-                  child: EnclavdAvatar(
-                    size: 48,
-                    url: resolveMediaUrl(widget.apiBaseUrl,
-                        avatarPath: reply.profilePictureUrl),
-                    rank: reply.isBlocked ? 'Blocked' : reply.rank,
-                    square: true,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            GestureDetector(
+              onTap: () => _openProfile(context, reply.userId),
+              child: EnclavdAvatar(
+                size: 36,
+                url: resolveMediaUrl(widget.apiBaseUrl,
+                    avatarPath: reply.profilePictureUrl),
+                rank: reply.isBlocked ? 'Blocked' : reply.rank,
+                square: true,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Identity and age share one line, keeping the conversation
+                  // dense enough to scan.
+                  Row(
                     children: [
-                      // Rank line with the time in the card's top-right
-                      // corner, above the username.
-                      Row(
-                        children: [
-                          RankBadge(rank: reply.rank),
-                          const Spacer(),
-                          Text(
-                            relativeTime(reply.createdAtUtc),
-                            style: TextStyle(
-                                color: context.enclavd.textSecondary,
-                                fontSize: 11.5),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      // Username (rank color); warnings hug the name.
-                      Row(
-                        children: [
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => _openProfile(context, reply.userId),
-                              child: Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      reply.username,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: nameColor,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13.5,
-                                        decoration: blocked
-                                            ? TextDecoration.lineThrough
-                                            : null,
-                                        decorationColor: nameColor,
-                                      ),
-                                    ),
+                      Flexible(
+                        child: GestureDetector(
+                          onTap: () => _openProfile(context, reply.userId),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  reply.username,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: nameColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                    decoration: blocked
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                    decorationColor: nameColor,
                                   ),
-                                  if (reply.hasWarnings) ...[
-                                    const SizedBox(width: 6),
-                                    FaIcon(FontAwesomeIcons.triangleExclamation,
-                                        color: context.enclavd.warning,
-                                        size: 12),
-                                  ],
-                                ],
+                                ),
                               ),
-                            ),
+                              if (reply.hasWarnings) ...[
+                                const SizedBox(width: 5),
+                                FaIcon(FontAwesomeIcons.triangleExclamation,
+                                    color: context.enclavd.warning, size: 11),
+                              ],
+                            ],
                           ),
-                        ],
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      RankBadge(rank: reply.rank),
+                      const SizedBox(width: 8),
+                      Text(
+                        relativeTime(reply.createdAtUtc),
+                        style: TextStyle(
+                            color: context.enclavd.textSecondary, fontSize: 11),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            // Quoted context renders as its own block; the reply's own
-            // text follows (read-more clamps only the reply).
-            if (_quote != null) ...[
-              CommentQuoteCard(quote: _quote!),
-              const SizedBox(height: 8),
-            ],
-            Text.rich(
-              TextSpan(children: _spans()),
-              style: TextStyle(
-                  color: context.enclavd.textPrimary,
-                  fontSize: 14.5,
-                  height: 1.4),
-            ),
-            if (_body.length > _readMoreLimit)
-              GestureDetector(
-                onTap: widget.onToggle,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    _expanded ? 'Show less' : 'Read more',
+                  const SizedBox(height: 8),
+                  // The target is quoted inline; the reply itself stays a
+                  // flat, date-ordered row rather than a nested child.
+                  if (_quote != null) ...[
+                    CommentQuoteCard(quote: _quote!),
+                    const SizedBox(height: 8),
+                  ],
+                  Text.rich(
+                    TextSpan(children: _spans()),
                     style: TextStyle(
-                      color: context.enclavd.link,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                        color: context.enclavd.textPrimary,
+                        fontSize: 14.5,
+                        height: 1.5),
+                  ),
+                  if (_body.length > _readMoreLimit)
+                    GestureDetector(
+                      onTap: widget.onToggle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          _expanded ? 'Show less' : 'Read more',
+                          style: TextStyle(
+                            color: context.enclavd.link,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: CommentActionsBar(
+                      commentId: reply.id,
+                      isOwner: reply.isOwner,
+                      onReply: () => widget.onReply(reply),
+                      onEdit: () => widget.onEdit(reply),
                     ),
                   ),
-                ),
+                ],
               ),
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: CommentActionsBar(
-                  commentId: reply.id,
-                  isOwner: reply.isOwner,
-                  onReply: () => widget.onReply(reply),
-                  onEdit: () => widget.onEdit(reply),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            // The reply number sits at the bottom-right of the card body.
-            Row(
-              children: [
-                const Spacer(),
-                Text(
-                  '#${widget.number}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    color: context.enclavd.textSecondary,
-                  ),
-                ),
-              ],
             ),
           ],
         ),
@@ -1437,7 +1417,7 @@ class _ReplyComposer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Embedded in the replies card (parent supplies the box).
+    // Sits between the thread rule and the replies ledger.
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: Column(
@@ -1531,9 +1511,12 @@ class _QuoteBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
       decoration: BoxDecoration(
-        color: context.enclavd.cardSecondary.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(10),
-        border: Border(left: BorderSide(color: context.enclavd.link, width: 3)),
+        color: context.enclavd.cardSecondary.withValues(alpha: 0.35),
+        border: Border(
+          left: BorderSide(color: context.enclavd.link, width: 2),
+          bottom:
+              BorderSide(color: context.enclavd.divider.withValues(alpha: 0.4)),
+        ),
       ),
       child: Row(
         children: [
@@ -1575,6 +1558,113 @@ class _QuoteBanner extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Loading chrome for the thread article and its conversation ledger, so the
+/// first paint has the same rhythm as the loaded page.
+class _ThreadSkeleton extends StatelessWidget {
+  const _ThreadSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final line = context.enclavd.divider.withValues(alpha: 0.55);
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+      children: [
+        const Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShimmerBox(width: 42, height: 42, borderRadius: 10),
+            SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ShimmerBox(width: 112, height: 13),
+                      SizedBox(width: 8),
+                      ShimmerBox(width: 52, height: 17, borderRadius: 5),
+                      SizedBox(width: 8),
+                      ShimmerBox(width: 24, height: 9),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        const ShimmerBox(width: double.infinity, height: 17),
+        const SizedBox(height: 9),
+        const ShimmerBox(width: 240, height: 14),
+        const SizedBox(height: 18),
+        const ShimmerBox(width: double.infinity, height: 180, borderRadius: 12),
+        const SizedBox(height: 18),
+        Container(height: 1, color: line),
+        const SizedBox(height: 12),
+        const Row(
+          children: [
+            ShimmerBox(width: 18, height: 18, borderRadius: 4),
+            SizedBox(width: 6),
+            ShimmerBox(width: 12, height: 11),
+            SizedBox(width: 18),
+            ShimmerBox(width: 18, height: 18, borderRadius: 4),
+            SizedBox(width: 6),
+            ShimmerBox(width: 12, height: 11),
+            SizedBox(width: 18),
+            ShimmerBox(width: 18, height: 18, borderRadius: 4),
+            Spacer(),
+            ShimmerBox(width: 90, height: 9),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(height: 1, color: line),
+        const SizedBox(height: 32),
+        const Row(
+          children: [
+            ShimmerBox(width: 80, height: 10),
+            Spacer(),
+            ShimmerBox(width: 56, height: 10),
+          ],
+        ),
+        const SizedBox(height: 20),
+        for (var i = 0; i < 3; i++) ...[
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ShimmerBox(width: 36, height: 36, borderRadius: 9),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ShimmerBox(width: 84, height: 12),
+                        SizedBox(width: 7),
+                        ShimmerBox(width: 48, height: 14, borderRadius: 4),
+                        SizedBox(width: 8),
+                        ShimmerBox(width: 22, height: 9),
+                      ],
+                    ),
+                    SizedBox(height: 10),
+                    ShimmerBox(width: double.infinity, height: 12),
+                    SizedBox(height: 7),
+                    ShimmerBox(width: 170, height: 12),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(height: 1, color: line),
+          const SizedBox(height: 16),
+        ],
+      ],
     );
   }
 }

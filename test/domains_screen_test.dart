@@ -8,7 +8,10 @@ import 'package:enclavd/api/feed_service.dart'; // Post
 import 'package:enclavd/screens/domains_screen.dart';
 import 'package:enclavd/services/sound_service.dart';
 import 'package:enclavd/theme/enclavd_theme.dart';
+import 'package:enclavd/widgets/domain_thread_row.dart';
+import 'package:enclavd/widgets/enclavd_image.dart';
 import 'package:enclavd/widgets/shimmer.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class _FakeDomains extends DomainsService {
   _FakeDomains({this.flat = const [], this.pages = const {}})
@@ -17,7 +20,7 @@ class _FakeDomains extends DomainsService {
 
   final List<DomainCategory> flat;
 
-  /// Feed pages keyed by the filter ('all', or the sorted ids '1,3').
+  /// Feed pages keyed by the filter ('all', or the selected domain id).
   final Map<String, DomainFeedPage> pages;
 
   Completer<void>? gate;
@@ -85,7 +88,12 @@ DomainCategory _cat({
       postCount: 0,
     );
 
-Post _post(int id, {String username = 'Developer'}) => Post(
+Post _post(
+  int id, {
+  String username = 'Developer',
+  List<String> images = const [],
+}) =>
+    Post(
       id: id,
       content: 'Title line\nBody text here',
       createdAt: '2026-08-30 10:00:00',
@@ -99,7 +107,8 @@ Post _post(int id, {String username = 'Developer'}) => Post(
       personalityType: null,
       isActive: 'true',
       rank: 'Member',
-      image: null,
+      image: images.isEmpty ? null : images.first,
+      images: images,
     );
 
 DomainThread _thread(
@@ -107,9 +116,10 @@ DomainThread _thread(
   String domain = 'General',
   String domainIcon = 'fa-lightbulb',
   String? lastReplyUser,
+  List<String> images = const [],
 }) =>
     DomainThread(
-      post: _post(id),
+      post: _post(id, images: images),
       domainSlug: domain.toLowerCase().replaceAll(' ', '-'),
       domainName: domain,
       domainIcon: domainIcon,
@@ -144,10 +154,13 @@ void main() {
     gate.complete();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Latest Posts'), findsOneWidget);
+    expect(find.text('LATEST POSTS'), findsOneWidget);
+    expect(find.text('All domains'), findsOneWidget);
+    expect(find.text('THE FORUM'), findsNothing);
+    expect(find.text('Domains'), findsNothing);
   });
 
-  testWidgets('renders domain chips and feed rows with badges and activity',
+  testWidgets('renders the community rail and ledger feed rows',
       (tester) async {
     final service = _FakeDomains(
       flat: [
@@ -173,18 +186,96 @@ void main() {
     await tester.pumpWidget(wrap(DomainsScreen(domains: service)));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // Chips: All + both domains.
-    expect(find.text('All'), findsOneWidget);
-    expect(find.text('General'), findsWidgets); // chip + row badge
+    // The rail is one community per tile, with the whole forum first.
+    expect(find.text('All domains'), findsOneWidget);
+    expect(find.text('General'), findsWidgets); // tile + row kicker
     expect(find.text('Entertainment'), findsOneWidget);
-    // Row: title (first line) + excerpt + last reply with author.
-    expect(find.text('Title line'), findsOneWidget);
-    expect(find.text('Body text here'), findsOneWidget);
+    // Row: one excerpt + last reply with author.
+    expect(find.text('Title line Body text here'), findsOneWidget);
     expect(find.textContaining('Last reply'), findsOneWidget);
     expect(find.textContaining('@Developer'), findsOneWidget);
   });
 
-  testWidgets('selecting a chip filters the feed to that domain',
+  testWidgets('a row reads as one compact forum excerpt', (tester) async {
+    final service = _FakeDomains(
+      flat: [_cat(id: 1, name: 'General')],
+      pages: {
+        'all': DomainFeedPage(
+          threads: [_thread(218, lastReplyUser: 'Developer')],
+          total: 1,
+          hasMore: false,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(wrap(DomainsScreen(domains: service)));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final row = find.byType(DomainThreadRow);
+    final excerpt = find.text('Title line Body text here');
+    expect(excerpt, findsOneWidget);
+    final excerptText = tester.widget<Text>(excerpt);
+    expect(excerptText.maxLines, 3);
+    expect(excerptText.overflow, TextOverflow.ellipsis);
+
+    // Author sits top-left, community top-right on the same line.
+    final author = tester
+        .getTopLeft(find.descendant(of: row, matching: find.text('Developer')));
+    final domain = tester
+        .getTopLeft(find.descendant(of: row, matching: find.text('General')));
+    expect((domain.dy - author.dy).abs(), lessThan(8));
+    expect(domain.dx, greaterThan(author.dx));
+
+    // The like control is inline, below the excerpt, and always solid.
+    final heart = find.descendant(
+      of: row,
+      matching: findFa(FontAwesomeIcons.solidHeart),
+    );
+    expect(heart, findsOneWidget);
+    expect(findFa(FontAwesomeIcons.heart), findsNothing);
+    expect(tester.getTopLeft(heart).dy,
+        greaterThan(tester.getTopLeft(excerpt).dy));
+  });
+
+  testWidgets('image threads show a full-width preview and shorter text',
+      (tester) async {
+    final service = _FakeDomains(
+      flat: [_cat(id: 1, name: 'General')],
+      pages: {
+        'all': DomainFeedPage(
+          threads: [
+            _thread(
+              218,
+              lastReplyUser: 'Developer',
+              images: const ['photo.jpg', 'second.jpg'],
+            ),
+          ],
+          total: 1,
+          hasMore: false,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(wrap(DomainsScreen(domains: service)));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final previewFinder = find.byWidgetPredicate(
+      (w) => w is EnclavdImage && w.url.contains('photo.jpg'),
+    );
+    expect(previewFinder, findsOneWidget);
+    final preview = tester.widget<EnclavdImage>(previewFinder);
+    expect(preview.fit, BoxFit.cover);
+    final previewSize = tester.getSize(previewFinder);
+    expect(previewSize.width, greaterThan(250));
+    expect(previewSize.height, greaterThan(100));
+    expect(tester.getTopLeft(previewFinder).dx, greaterThan(0));
+    expect(tester.getTopRight(previewFinder).dx, lessThan(800));
+
+    final excerpt = tester.widget<Text>(find.text('Title line Body text here'));
+    expect(excerpt.maxLines, 2);
+  });
+
+  testWidgets('selecting a community filters the feed to that domain',
       (tester) async {
     final service = _FakeDomains(
       flat: [
@@ -213,15 +304,17 @@ void main() {
 
     await tester.pumpWidget(wrap(DomainsScreen(domains: service)));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Title line'), findsOneWidget);
+    expect(find.text('Title line Body text here'), findsOneWidget);
 
     await tester.tap(find.text('Entertainment'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(service.lastFeedDomainIds, {3});
-    expect(find.text('Posts in Entertainment'), findsOneWidget);
-    expect(find.text('Title line'), findsOneWidget); // filtered row
+    expect(find.text('IN ENTERTAINMENT'), findsOneWidget);
+    expect(find.text('1 thread'), findsWidgets);
+    expect(
+        find.text('Title line Body text here'), findsOneWidget); // filtered row
   });
 
   testWidgets('tapping a feed row opens the thread via the builder seam',
@@ -247,7 +340,7 @@ void main() {
     )));
     await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.text('Title line'));
+    await tester.tap(find.text('Title line Body text here'));
     await tester.pumpAndSettle();
     expect(opened, [218]);
     expect(find.text('THREAD SCREEN'), findsOneWidget);
@@ -255,11 +348,6 @@ void main() {
 
   testWidgets('subdomains stay collapsed until their domain is picked',
       (tester) async {
-    // Wide surface: a domain and its subdomains must share one row.
-    tester.view.physicalSize = const Size(1200, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
     final service = _FakeDomains(
       flat: [
         _cat(id: 1, name: 'General', icon: 'fa-lightbulb'),
@@ -277,7 +365,7 @@ void main() {
           total: 1,
           hasMore: false,
         ),
-        '3,5': DomainFeedPage(
+        '5': DomainFeedPage(
           threads: [_thread(310, domain: 'Cinema')],
           total: 1,
           hasMore: false,
@@ -288,7 +376,7 @@ void main() {
     await tester.pumpWidget(wrap(DomainsScreen(domains: service)));
     await tester.pump(const Duration(milliseconds: 50));
 
-    // Collapsed: only the root domains are on the row.
+    // Collapsed: only the root domains are on the rail.
     expect(find.text('Entertainment'), findsOneWidget);
     expect(find.text('Movies'), findsNothing);
 
@@ -298,30 +386,35 @@ void main() {
 
     expect(service.lastFeedDomainIds, {3});
     expect(find.text('Movies'), findsOneWidget);
-    final parentTop = tester.getTopLeft(find.text('Entertainment')).dy;
-    final subTop = tester.getTopLeft(find.text('Movies')).dy;
-    expect((subTop - parentTop).abs() <= 8, isTrue,
-        reason: 'the subdomain unfolds inline, not on a row underneath');
-    expect(find.text('Posts in Entertainment'), findsOneWidget);
+    expect(find.text('SUBDOMAINS'), findsOneWidget);
+    expect(find.text('IN ENTERTAINMENT'), findsOneWidget);
 
-    // Picking a subdomain ADDS a filter; the domain keeps its subtree.
+    // A subdomain replaces the selection; the API expands the subtree.
     await tester.tap(find.text('Movies'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(service.lastFeedDomainIds, {3, 5});
-    expect(find.text('Posts in 2 domains'), findsOneWidget);
+    expect(service.lastFeedDomainIds, {5});
+    expect(find.text('IN MOVIES'), findsOneWidget);
 
-    // Collapsing the domain drops the subdomain filter with it.
-    await tester.tap(find.text('Entertainment'));
+    // "All" in the subdomain bar returns to the parent domain.
+    await tester.tap(find.text('All'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(service.lastFeedDomainIds, {3});
+    expect(find.text('IN ENTERTAINMENT'), findsOneWidget);
 
+    // The leading tile clears back to the whole forum.
+    await tester.tap(find.text('All domains'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(service.lastFeedDomainIds, isEmpty);
+    expect(find.text('LATEST POSTS'), findsOneWidget);
     expect(find.text('Movies'), findsNothing);
   });
 
-  testWidgets('two domains filter the feed together', (tester) async {
+  testWidgets('switching communities replaces the previous filter',
+      (tester) async {
     final service = _FakeDomains(
       flat: [
         _cat(id: 1, name: 'General'),
@@ -333,9 +426,14 @@ void main() {
           total: 9,
           hasMore: false,
         ),
-        '1,3': DomainFeedPage(
+        '1': DomainFeedPage(
           threads: [_thread(400, domain: 'Crossover')],
           total: 7,
+          hasMore: false,
+        ),
+        '3': DomainFeedPage(
+          threads: [_thread(401, domain: 'Cinema')],
+          total: 4,
           hasMore: false,
         ),
       },
@@ -347,24 +445,24 @@ void main() {
     await tester.tap(find.text('General'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(service.lastFeedDomainIds, {1});
+    expect(find.text('7 threads'), findsWidgets);
+
     await tester.tap(find.text('Entertainment'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(service.lastFeedDomainIds, {3});
+    expect(service.lastFeedKey, '3');
+    expect(find.text('IN ENTERTAINMENT'), findsOneWidget);
 
-    expect(service.lastFeedDomainIds, {1, 3});
-    expect(service.lastFeedKey, '1,3');
-    expect(find.text('Posts in 2 domains'), findsOneWidget);
-    expect(find.text('7 total'), findsOneWidget);
-
-    // "All" clears every filter.
-    await tester.tap(find.text('All'));
+    await tester.tap(find.text('All domains'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(service.lastFeedDomainIds, isEmpty);
-    expect(find.text('Latest Posts'), findsOneWidget);
+    expect(find.text('LATEST POSTS'), findsOneWidget);
   });
 
-  testWidgets('a failed feed keeps the chips mounted and offers a retry',
+  testWidgets('a failed feed keeps the rail mounted and offers a retry',
       (tester) async {
     final service = _FakeDomains(flat: [_cat(id: 1, name: 'General')])
       ..failFeed = true;
@@ -373,15 +471,25 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.text('General'), findsOneWidget);
+    expect(find.text('The forum could not be reached'), findsOneWidget);
     expect(find.text('Network unreachable'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
-    expect(find.text('No posts yet'), findsNothing);
+    expect(find.text('No threads here yet'), findsNothing);
   });
 
   testWidgets('empty feed shows the empty state', (tester) async {
     final service = _FakeDomains(flat: [_cat(id: 1, name: 'General')]);
     await tester.pumpWidget(wrap(DomainsScreen(domains: service)));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('No posts yet'), findsOneWidget);
+    expect(find.text('No threads here yet'), findsOneWidget);
   });
 }
+
+/// FaIcon stores FaIconData as plain IconData; compare code points (11.x quirk).
+Finder findFa(FaIconData icon) => find.byWidgetPredicate(
+      (w) =>
+          w is FaIcon &&
+          w.icon != null &&
+          w.icon!.codePoint == icon.codePoint &&
+          w.icon!.fontFamily == icon.fontFamily,
+    );

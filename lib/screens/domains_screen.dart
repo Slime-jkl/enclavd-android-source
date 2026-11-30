@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/material.dart';
 
@@ -8,12 +10,12 @@ import '../theme/enclavd_theme.dart';
 import '../utils/domain_icons.dart';
 import '../widgets/domain_thread_row.dart';
 import '../widgets/shimmer.dart';
+import '../widgets/ui/app_motion.dart';
 import 'domain_thread_screen.dart';
 
-/// The Domains tab home: the root categories as filter buttons with a
-/// latest-posts feed below (newest activity first). A category's domains
-/// stay collapsed until it is picked, then they appear in their own row;
-/// "All" shows every domain's posts.
+/// The Domains tab: a community rail and the latest threads across the
+/// forum. A domain owns its subdomains, so picking one narrows the feed
+/// to that branch; the rail keeps the whole forum one tap away.
 class DomainsScreen extends StatefulWidget {
   const DomainsScreen({
     super.key,
@@ -37,10 +39,12 @@ class _DomainsScreenState extends State<DomainsScreen> {
   Map<int, DomainCategory> _index = const {};
   Map<int, List<DomainCategory>> _children = const {};
   bool _chipsLoaded = false;
+  int _chipAttempt = 0;
 
-  /// Selected domain filters; a domain brings its subtree, subdomains
-  /// expand inline under it while it is selected.
-  final Set<int> _selected = {};
+  /// One community at a time: the id of the selected domain, or null for
+  /// the whole forum. The API feed expands a domain to its subtree.
+  int? _activeDomainId;
+
   final List<DomainThread> _threads = [];
   final _scrollController = ScrollController();
   bool _loading = false;
@@ -65,6 +69,28 @@ class _DomainsScreenState extends State<DomainsScreen> {
     super.dispose();
   }
 
+  DomainCategory? get _active =>
+      _activeDomainId == null ? null : _index[_activeDomainId];
+
+  /// The root of the selected branch. Null when the whole forum is shown.
+  DomainCategory? get _activeRoot {
+    var node = _active;
+    if (node == null) return null;
+    var guard = 0;
+    while (node!.parent != null && guard++ < 8) {
+      final parent = _index[node.parent!];
+      if (parent == null) break;
+      node = parent;
+    }
+    return node;
+  }
+
+  List<DomainCategory> get _activeSiblings {
+    final root = _activeRoot;
+    if (root == null) return const [];
+    return _children[root.id] ?? const [];
+  }
+
   Future<void> _loadChips() async {
     try {
       final flat = await widget.domains.board();
@@ -87,34 +113,35 @@ class _DomainsScreenState extends State<DomainsScreen> {
         _chipsLoaded = true;
       });
     } on ApiException {
-      // Chips are secondary; the feed still works without them.
-      if (!mounted) return;
-      setState(() => _chipsLoaded = true);
+      _retryChips();
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _chipsLoaded = true);
+      _retryChips();
     }
   }
 
-  void _toggle(int id) {
-    setState(() {
-      if (_selected.contains(id)) {
-        _selected.remove(id);
-        _dropSubtree(id); // collapsing hides the subdomain chips
-      } else {
-        _selected.add(id);
-      }
-      _resetFeedState();
+  /// The board is a small read but arrives on the same cold start as the
+  /// feed; a transient miss should not leave the rail empty for the session.
+  void _retryChips() {
+    if (!mounted) return;
+    if (_chipAttempt >= 2) {
+      setState(() => _chipsLoaded = true);
+      return;
+    }
+    _chipAttempt++;
+    Future<void>.delayed(Duration(seconds: 2 * _chipAttempt)).then((_) {
+      if (mounted) _loadChips();
     });
-    _loadFeed(reset: true);
   }
 
-  void _clearFilters() {
-    if (_selected.isEmpty) return;
+  void _selectDomain(int? id) {
+    if (_activeDomainId == id) return;
     setState(() {
-      _selected.clear();
+      _activeDomainId = id;
       _resetFeedState();
     });
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
     _loadFeed(reset: true);
   }
 
@@ -122,13 +149,6 @@ class _DomainsScreenState extends State<DomainsScreen> {
     _threads.clear();
     _initialLoadDone = false;
     _error = null;
-  }
-
-  void _dropSubtree(int id) {
-    for (final child in _children[id] ?? const <DomainCategory>[]) {
-      _selected.remove(child.id);
-      _dropSubtree(child.id);
-    }
   }
 
   void _onScroll() {
@@ -139,17 +159,24 @@ class _DomainsScreenState extends State<DomainsScreen> {
     }
   }
 
+  Future<void> _refresh() async {
+    _chipAttempt = 0;
+    unawaited(_loadChips());
+    await _loadFeed(reset: true);
+  }
+
   Future<void> _loadFeed({required bool reset}) async {
     if (!reset && (_loading || !_hasMore)) return;
-    // Rapid filter taps: the newest request wins, stale pages are dropped.
+    // Rapid community taps: the newest request wins, stale pages are dropped.
     final request = ++_requestId;
+    final domainId = _activeDomainId;
     setState(() {
       _loading = true;
       if (reset) _error = null;
     });
     try {
       final page = await widget.domains.feed(
-        domainIds: Set<int>.from(_selected),
+        domainIds: domainId == null ? const {} : {domainId},
         offset: reset ? 0 : _offset,
       );
       if (!mounted || request != _requestId) return;
@@ -201,16 +228,21 @@ class _DomainsScreenState extends State<DomainsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return _buildBody();
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: _buildBody(),
+      ),
+    );
   }
 
   Widget _buildBody() {
-    if (!_chipsLoaded) {
+    if (!_chipsLoaded && !_initialLoadDone) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.only(top: 14, bottom: 20),
         children: const [
-          _ChipsSkeleton(),
+          _CommunityRailSkeleton(),
           _FeedHeaderSkeleton(),
           DomainThreadRowSkeleton(),
           DomainThreadRowSkeleton(),
@@ -218,275 +250,399 @@ class _DomainsScreenState extends State<DomainsScreen> {
         ],
       );
     }
-    // Chips stay mounted while the feed reloads, so drilling down never
-    // blanks the row you just opened.
     final showEmpty = _initialLoadDone && _threads.isEmpty && _error == null;
     final showError = _initialLoadDone && _threads.isEmpty && _error != null;
     final showSkeleton = _threads.isEmpty && !showEmpty && !showError;
+    final root = _activeRoot;
+    final siblings = _activeSiblings;
     return RefreshIndicator(
-      onRefresh: () => _loadFeed(reset: true),
+      onRefresh: _refresh,
       color: context.enclavd.link,
-      child: ListView.builder(
+      child: CustomScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: 2 +
-            (showEmpty || showError || showSkeleton
-                ? 1
-                : _threads.length + (_loading ? 1 : 0)),
-        itemBuilder: (context, index) {
-          if (index == 0) return _buildChips();
-          if (index == 1) return _buildFeedHeader();
-          if (showError) return _buildFeedError();
-          if (showEmpty) return _buildEmpty();
-          if (showSkeleton) return _buildRowsSkeleton();
-          final threadIndex = index - 2;
-          if (threadIndex >= _threads.length) return _buildLoadingRow();
-          final thread = _threads[threadIndex];
-          return DomainThreadRow(
-            key: ValueKey(thread.post.id),
-            thread: thread,
-            social: widget.social,
-            onTap: () => _open(thread),
-          );
-        },
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _chipsLoaded
+                  ? _CommunityRail(
+                      roots: _roots,
+                      total: _total,
+                      activeDomainId: _activeDomainId,
+                      activeRootId: root?.id,
+                      onSelect: _selectDomain,
+                    )
+                  : const _CommunityRailSkeleton(),
+            ),
+          ),
+          if (root != null && siblings.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _SubdomainBar(
+                root: root,
+                children: siblings,
+                activeDomainId: _activeDomainId,
+                onSelect: _selectDomain,
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: _FeedHeader(
+              label: _feedLabel,
+              total: _total,
+            ),
+          ),
+          if (showError)
+            SliverToBoxAdapter(child: _buildFeedError())
+          else if (showEmpty)
+            SliverToBoxAdapter(child: _buildEmpty())
+          else if (showSkeleton)
+            const SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  DomainThreadRowSkeleton(),
+                  DomainThreadRowSkeleton(),
+                  DomainThreadRowSkeleton(),
+                ],
+              ),
+            )
+          else
+            SliverList.builder(
+              itemCount: _threads.length + (_loading ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index >= _threads.length) return _buildLoadingRow();
+                final thread = _threads[index];
+                return DomainThreadRow(
+                  key: ValueKey(thread.post.id),
+                  thread: thread,
+                  social: widget.social,
+                  onTap: () => _open(thread),
+                );
+              },
+            ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }
 
+  String get _feedLabel {
+    final active = _active;
+    if (active == null) return 'LATEST POSTS';
+    return 'IN ${active.name.toUpperCase()}';
+  }
+
   Widget _buildEmpty() {
+    final active = _active;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 48),
-      child: Column(
-        children: [
-          FaIcon(FontAwesomeIcons.solidCommentDots,
-              color: context.enclavd.textSecondary, size: 28),
-          const SizedBox(height: 10),
-          Text(
-            'No posts yet',
-            style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: context.enclavd.textPrimary),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _selected.isEmpty
-                ? 'Posts promoted to a domain will show up here.'
-                : _selected.length == 1
-                    ? 'Nothing has been promoted to this domain yet.'
-                    : 'Nothing has been promoted to these domains yet.',
-            textAlign: TextAlign.center,
-            style:
-                TextStyle(fontSize: 12.5, color: context.enclavd.textSecondary),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: _FeedNotice(
+        icon: FontAwesomeIcons.solidCommentDots,
+        title: 'No threads here yet',
+        body: active == null
+            ? 'The forum is quiet. Threads promoted to a domain will land here.'
+            : 'Nothing has been filed under ${active.name} yet.',
       ),
     );
   }
 
   Widget _buildFeedError() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
-      child: Column(
-        children: [
-          FaIcon(FontAwesomeIcons.cloudArrowDown,
-              size: 32, color: context.enclavd.textSecondary),
-          const SizedBox(height: 12),
-          Text(
-            _error!,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: context.enclavd.textSecondary),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: _FeedNotice(
+        icon: FontAwesomeIcons.cloudArrowDown,
+        title: 'The forum could not be reached',
+        body: _error!,
+        action: TextButton(
+          onPressed: () => _loadFeed(reset: true),
+          style: TextButton.styleFrom(
+            foregroundColor: context.enclavd.link,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: const Size(0, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle:
+                const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: () => _loadFeed(reset: true),
-            style: TextButton.styleFrom(
-              foregroundColor: context.enclavd.link,
-              textStyle:
-                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            child: const Text('Try again'),
-          ),
-        ],
+          child: const Text('Try again'),
+        ),
       ),
-    );
-  }
-
-  Widget _buildRowsSkeleton() {
-    return const Column(
-      children: [
-        DomainThreadRowSkeleton(),
-        DomainThreadRowSkeleton(),
-        DomainThreadRowSkeleton(),
-      ],
     );
   }
 
   Widget _buildLoadingRow() {
     return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 12),
-      child: Center(child: ShimmerBox(width: 160, height: 22)),
+      padding: EdgeInsets.symmetric(vertical: 16),
+      child: Center(child: ShimmerBox(width: 140, height: 18)),
     );
   }
+}
 
-  /// One flat chip row: root domains, with a selected domain's subdomains
-  /// unfolded inline right after it.
-  Widget _buildChips() {
-    if (!_chipsLoaded) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _ChipSkeleton(),
-            _ChipSkeleton(),
-            _ChipSkeleton(),
-            _ChipSkeleton(),
-          ],
-        ),
-      );
-    }
-    final chips = <Widget>[
-      _DomainChip(
-        label: 'All',
-        icon: FontAwesomeIcons.tableCellsLarge,
-        iconColor: context.enclavd.link,
-        selected: _selected.isEmpty,
-        onTap: _clearFilters,
-      ),
-    ];
-    void addNode(DomainCategory node, {required bool sub}) {
-      final kids = _children[node.id] ?? const <DomainCategory>[];
-      chips.add(_DomainChip(
-        label: node.name,
-        icon: domainIconFor(node.icon, codePoint: node.iconCode),
-        iconColor: context.enclavd.accentGlyph(domainColorFromHex(node.color)),
-        selected: _selected.contains(node.id),
-        sub: sub,
-        expanded: kids.isEmpty ? null : _selected.contains(node.id),
-        onTap: () => _toggle(node.id),
-      ));
-      if (!_selected.contains(node.id)) return;
-      for (final kid in kids) {
-        addNode(kid, sub: true);
-      }
-    }
+class _CommunityRail extends StatefulWidget {
+  const _CommunityRail({
+    required this.roots,
+    required this.total,
+    required this.activeDomainId,
+    required this.activeRootId,
+    required this.onSelect,
+  });
 
-    for (final root in _roots) {
-      addNode(root, sub: false);
-    }
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOutCubic,
-      alignment: Alignment.topLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-        child: Wrap(spacing: 8, runSpacing: 8, children: chips),
-      ),
-    );
+  final List<DomainCategory> roots;
+  final int total;
+  final int? activeDomainId;
+  final int? activeRootId;
+  final ValueChanged<int?> onSelect;
+
+  @override
+  State<_CommunityRail> createState() => _CommunityRailState();
+}
+
+class _CommunityRailState extends State<_CommunityRail> {
+  final ScrollController _controller = ScrollController();
+  bool _showEdgeFade = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncEdgeFade);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdgeFade());
   }
 
-  Widget _buildFeedHeader() {
-    final filters = _selected;
-    final title = filters.isEmpty
-        ? 'Latest Posts'
-        : filters.length == 1
-            ? 'Posts in ${_index[filters.first]?.name ?? ''}'
-            : 'Posts in ${filters.length} domains';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 2),
-      child: Row(
+  void _syncEdgeFade() {
+    if (!mounted || !_controller.hasClients) return;
+    final show = _controller.position.extentAfter > 1;
+    if (show != _showEdgeFade) {
+      setState(() => _showEdgeFade = show);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_syncEdgeFade);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.roots.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final surface = context.enclavd.background;
+    return SizedBox(
+      height: 108,
+      child: Stack(
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.3,
-              color: context.enclavd.textSecondary,
+          ListView.separated(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            itemCount: widget.roots.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(width: 4),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _CommunityTile(
+                  label: 'All domains',
+                  meta: widget.total == 0
+                      ? 'Everything'
+                      : '${widget.total} threads',
+                  icon: FontAwesomeIcons.layerGroup,
+                  accent: context.enclavd.link,
+                  selected: widget.activeDomainId == null,
+                  onTap: () => widget.onSelect(null),
+                );
+              }
+              final domain = widget.roots[index - 1];
+              return _CommunityTile(
+                label: domain.name,
+                meta: domain.postCount == 1
+                    ? '1 thread'
+                    : '${domain.postCount} threads',
+                icon: domainIconFor(domain.icon, codePoint: domain.iconCode),
+                accent: context.enclavd
+                    .accentGlyph(domainColorFromHex(domain.color)),
+                selected: widget.activeRootId == domain.id,
+                onTap: () => widget.onSelect(domain.id),
+              );
+            },
+          ),
+          if (_showEdgeFade)
+            Positioned(
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: 48,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [surface.withValues(alpha: 0), surface],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-          const Spacer(),
-          Text(
-            '$_total total',
-            style:
-                TextStyle(fontSize: 11, color: context.enclavd.textSecondary),
-          ),
         ],
       ),
     );
   }
 }
 
-class _DomainChip extends StatelessWidget {
-  const _DomainChip({
+class _CommunityTile extends StatelessWidget {
+  const _CommunityTile({
     required this.label,
+    required this.meta,
     required this.icon,
-    required this.iconColor,
+    required this.accent,
     required this.selected,
     required this.onTap,
-    this.sub = false,
-    this.expanded,
   });
 
   final String label;
+  final String meta;
   final FaIconData icon;
-  final Color iconColor;
+  final Color accent;
   final bool selected;
-
-  /// Subdomain chip: smaller, and it sits inline after its domain.
-  final bool sub;
-
-  /// Set on a domain that has subdomains: null hides the chevron.
-  final bool? expanded;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bg = selected
-        ? context.enclavd.link.withValues(alpha: 0.14)
-        : context.enclavd.cardSecondary;
-    final fg = selected ? context.enclavd.link : context.enclavd.textSecondary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: sub ? 9 : 11,
-          vertical: sub ? 5 : 7,
-        ),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FaIcon(icon, size: sub ? 10 : 11, color: selected ? fg : iconColor),
-            SizedBox(width: sub ? 5 : 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: sub ? 11.5 : 12,
-                fontWeight: FontWeight.w600,
-                color: fg,
+    return SizedBox(
+      width: 98,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 5),
+          child: Column(
+            children: [
+              AnimatedContainer(
+                duration: AppMotion.fast,
+                curve: AppMotion.emphasized,
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? accent.withValues(alpha: 0.14)
+                      : context.enclavd.card,
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: selected
+                        ? accent.withValues(alpha: 0.58)
+                        : context.enclavd.border,
+                    width: selected ? 1.5 : 1,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: FaIcon(
+                  icon,
+                  size: 21,
+                  color: selected ? accent : accent.withValues(alpha: 0.78),
+                ),
               ),
-            ),
-            if (expanded != null) ...[
-              const SizedBox(width: 4),
-              AnimatedRotation(
-                turns: expanded! ? 0.5 : 0,
-                duration: const Duration(milliseconds: 160),
-                child: FaIcon(FontAwesomeIcons.chevronDown, size: 8, color: fg),
+              const SizedBox(height: 7),
+              SizedBox(
+                width: 94,
+                height: 15,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: selected
+                          ? context.enclavd.textPrimary
+                          : context.enclavd.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  color: context.enclavd.textSecondary,
+                ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubdomainBar extends StatelessWidget {
+  const _SubdomainBar({
+    required this.root,
+    required this.children,
+    required this.activeDomainId,
+    required this.onSelect,
+  });
+
+  final DomainCategory root;
+  final List<DomainCategory> children;
+  final int? activeDomainId;
+  final ValueChanged<int?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.enclavd.accentGlyph(domainColorFromHex(root.color));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 7, 0, 7),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: accent.withValues(alpha: 0.55),
+              width: 2,
+            ),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'SUBDOMAINS',
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.2,
+                  color: context.enclavd.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 6,
+                children: [
+                  _SubdomainLink(
+                    label: 'All',
+                    selected: activeDomainId == root.id,
+                    onTap: () => onSelect(root.id),
+                  ),
+                  for (final child in children)
+                    _SubdomainLink(
+                      label: child.name,
+                      selected: activeDomainId == child.id,
+                      onTap: () => onSelect(child.id),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -494,33 +650,183 @@ class _DomainChip extends StatelessWidget {
   }
 }
 
-class _ChipsSkeleton extends StatelessWidget {
-  const _ChipsSkeleton();
+class _SubdomainLink extends StatelessWidget {
+  const _SubdomainLink({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? context.enclavd.link : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected
+                  ? context.enclavd.textPrimary
+                  : context.enclavd.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FeedHeader extends StatelessWidget {
+  const _FeedHeader({required this.label, required this.total});
+
+  final String label;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+      child: Row(
         children: [
-          _ChipSkeleton(),
-          _ChipSkeleton(),
-          _ChipSkeleton(),
-          _ChipSkeleton(),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.3,
+                color: context.enclavd.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            '$total ${total == 1 ? 'thread' : 'threads'}',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: context.enclavd.textSecondary,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _ChipSkeleton extends StatelessWidget {
-  const _ChipSkeleton();
+class _FeedNotice extends StatelessWidget {
+  const _FeedNotice({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.action,
+  });
+
+  final FaIconData icon;
+  final String title;
+  final String body;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
-    return const ShimmerBox(width: 86, height: 30, borderRadius: 8);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+      decoration: BoxDecoration(
+        color: context.enclavd.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: context.enclavd.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: context.enclavd.cardSecondary,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            alignment: Alignment.center,
+            child: FaIcon(icon, size: 14, color: context.enclavd.textSecondary),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.enclavd.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  body,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: context.enclavd.textSecondary,
+                  ),
+                ),
+                if (action != null) ...[
+                  const SizedBox(height: 4),
+                  Align(alignment: Alignment.centerLeft, child: action!),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CommunityRailSkeleton extends StatelessWidget {
+  const _CommunityRailSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 108,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+        itemCount: 4,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (_, __) => const Column(
+          children: [
+            ShimmerBox(width: 52, height: 52, borderRadius: 15),
+            SizedBox(height: 9),
+            ShimmerBox(width: 58, height: 10),
+            SizedBox(height: 4),
+            ShimmerBox(width: 36, height: 8),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -530,8 +836,14 @@ class _FeedHeaderSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Padding(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 6),
-      child: ShimmerBox(width: 130, height: 13),
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 12),
+      child: Row(
+        children: [
+          ShimmerBox(width: 110, height: 10),
+          Spacer(),
+          ShimmerBox(width: 54, height: 10),
+        ],
+      ),
     );
   }
 }
