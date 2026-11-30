@@ -28,6 +28,8 @@ class FakeMessages extends MessagesService {
   bool blockedByMeAnswer = false;
   bool blockedByThemAnswer = false;
   final List<(int, String)> deletedMessages = [];
+  final List<(int, String)> reacted = [];
+  List<MessageReaction> reactionsAnswer = const [];
   final List<int> blockedConversations = [];
   final List<int> unblockedConversations = [];
 
@@ -75,6 +77,12 @@ class FakeMessages extends MessagesService {
   Future<int> send(int conversationId, String text) async {
     sentTexts.add(text);
     return nextMessageId++;
+  }
+
+  @override
+  Future<List<MessageReaction>> react(int messageId, String emoji) async {
+    reacted.add((messageId, emoji));
+    return reactionsAnswer;
   }
 
   @override
@@ -282,7 +290,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Alice'), findsOneWidget);
-    expect(find.text('- online'), findsOneWidget);
+    expect(find.text('Online'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -317,7 +325,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Alice'), findsOneWidget);
-    expect(find.text('- blocked'), findsOneWidget);
+    expect(find.text('Blocked'), findsOneWidget);
     expect(find.textContaining('You blocked'), findsOneWidget);
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.enabled, isFalse);
@@ -339,7 +347,7 @@ void main() {
     await tester.pump();
 
     expect(fake.blockedConversations, [7]);
-    expect(find.text('- blocked'), findsOneWidget);
+    expect(find.text('Blocked'), findsOneWidget);
     expect(fake.blockedByMeAnswer, isTrue, reason: 'fake flag untouched');
     // UI state comes from the service response, not the fake's answer.
 
@@ -561,6 +569,155 @@ void main() {
 
       await tester.pump(const Duration(seconds: 4));
       expect(realtime.typingFrames, contains((7, false)));
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('jump control appears after scrolling up', (tester) async {
+      final fake = FakeMessages()
+        ..history = List.generate(
+          20,
+          (i) => msg(
+            id: i + 1,
+            senderId: i.isEven ? 1 : 42,
+            message: 'scroll message $i',
+          ),
+        );
+      await pumpChat(tester, fake);
+      await tester.pump();
+
+      expect(find.byIcon(FontAwesomeIcons.anglesDown.data), findsNothing);
+      await tester.drag(find.byType(ListView), const Offset(0, 700));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final position =
+          tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      expect(position.pixels, greaterThan(300));
+      expect(find.bySemanticsLabel('Jump to latest messages'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Jump to latest messages'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(position.pixels, 0);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('swipe to reply quotes the message in the sent payload',
+        (tester) async {
+      final fake = FakeMessages()
+        ..history = [msg(id: 1, senderId: 42, message: 'original line')];
+      await pumpChat(tester, fake);
+      await tester.pump();
+
+      await tester.drag(find.text('original line'), const Offset(320, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Replying to Alice'), findsOneWidget);
+      expect(fake.sentTexts, isEmpty);
+
+      await tester.enterText(find.byType(TextField), 'my reply');
+      await tester.tap(find.byKey(const ValueKey('send-button')));
+      await tester.pump();
+      await tester.pump();
+
+      final payload = fake.sentTexts.single;
+      expect(payload, '↪ Alice\n▎ original line\n\nmy reply');
+      // The quote is parsed into its own card, leaving the body as a bubble.
+      expect(find.text('my reply'), findsOneWidget);
+      expect(find.text('original line'), findsNWidgets(2));
+      expect(find.text('Replying to Alice'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('long press opens reactions and updates the bubble',
+        (tester) async {
+      final fake = FakeMessages()
+        ..history = [msg(id: 1, senderId: 42, message: 'hello')]
+        ..reactionsAnswer = const [
+          MessageReaction(emoji: '👍', count: 1, mine: true),
+        ];
+      await pumpChat(tester, fake);
+      await tester.pump();
+
+      await tester.longPress(find.text('hello'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reply'), findsOneWidget);
+      expect(find.text('Forward'), findsOneWidget);
+      expect(find.text('🔥'), findsOneWidget);
+
+      await tester.tap(find.text('👍'));
+      await tester.pumpAndSettle();
+
+      expect(fake.reacted, [(1, '👍')]);
+      expect(find.text('👍'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('message_reaction frames update a visible reaction',
+        (tester) async {
+      final fake = FakeMessages()
+        ..history = [
+          msg(id: 1, senderId: 42, message: 'hello'),
+          msg(id: 2, senderId: 42, message: 'again'),
+        ];
+      final (realtime, _) = await pumpChat(tester, fake);
+      await tester.pump();
+
+      realtime.emit(const RealtimeEvent(
+        type: 'message_reaction',
+        data: {
+          'conversationId': 7,
+          'messageId': 2,
+          'reactions': [
+            {'emoji': '❤️', 'count': 2, 'mine': false},
+          ],
+        },
+      ));
+      await tester.pump();
+
+      expect(find.text('❤️ 2'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('forward sends a forwarded envelope to the chosen thread',
+        (tester) async {
+      final fake = FakeMessages()
+        ..history = [msg(id: 1, senderId: 42, message: 'send this on')]
+        ..inbox = [
+          const Conversation(
+            id: 8,
+            updatedAt: '2026-08-20 10:00:00',
+            participantId: 9,
+            participantName: 'Bob',
+            participantAvatar: '/a.png',
+            participantPersonality: 'INTJ',
+            participantRank: 'Member',
+            lastActive: '2026-08-20 10:00:00',
+            lastMessage: 'hey',
+            unreadCount: 0,
+          ),
+        ];
+      await pumpChat(tester, fake);
+      await tester.pump();
+
+      await tester.longPress(find.text('send this on'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forward'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.text('Forward to'), findsOneWidget);
+
+      await tester.tap(find.text('Bob'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(fake.sentTexts.single, '↗ Forwarded\n\nsend this on');
+      expect(find.text('Forwarded to Bob'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     });

@@ -60,6 +60,28 @@ class Conversation {
       );
 }
 
+/// One aggregated emoji reaction on a message (GET/POST /api/v1/messages).
+/// [count] is how many members picked [emoji]; [mine] says whether the
+/// viewer is one of them. Order is most-reacted first.
+class MessageReaction {
+  const MessageReaction({
+    required this.emoji,
+    required this.count,
+    required this.mine,
+  });
+
+  final String emoji;
+  final int count;
+  final bool mine;
+
+  factory MessageReaction.fromJson(Map<String, dynamic> json) =>
+      MessageReaction(
+        emoji: json['emoji'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+        mine: json['mine'] as bool? ?? false,
+      );
+}
+
 /// One message in a thread (GET /api/v1/messages?conversation_id=N).
 /// message is PLAIN text (stored raw like comments, no HTML encoding);
 /// is_read is 1/0 ONLY for the viewer's own messages, null for inbound.
@@ -75,6 +97,7 @@ class ChatMessage {
     required this.isRead,
     required this.createdAt,
     this.deletedForEveryone = false,
+    this.reactions = const [],
   });
 
   final int id;
@@ -85,8 +108,23 @@ class ChatMessage {
   final bool? isRead; // own: sent(0)/seen(1); inbound: null
   final bool deletedForEveryone;
   final String createdAt; // DB UTC wall-clock
+  final List<MessageReaction> reactions;
 
   bool isFrom(int userId) => senderId == userId;
+
+  /// Same message with a fresh reaction aggregate (realtime updates and
+  /// the react response keep the bubble in place).
+  ChatMessage withReactions(List<MessageReaction> next) => ChatMessage(
+        id: id,
+        conversationId: conversationId,
+        senderId: senderId,
+        senderName: senderName,
+        message: message,
+        isRead: isRead,
+        createdAt: createdAt,
+        deletedForEveryone: deletedForEveryone,
+        reactions: next,
+      );
 
   /// Placeholder a tombstone renders; wording mirrors the site.
   String get placeholder =>
@@ -119,6 +157,10 @@ class ChatMessage {
       isRead: isRead,
       deletedForEveryone: deletedForEveryone,
       createdAt: json['created_at'] as String? ?? '',
+      reactions: [
+        for (final r in json['reactions'] as List<dynamic>? ?? const [])
+          if (r is Map<String, dynamic>) MessageReaction.fromJson(r),
+      ],
     );
   }
 }
@@ -198,6 +240,20 @@ class MessagesService {
       'message_id': messageId,
       'scope': scope,
     });
+  }
+
+  /// Sets/changes the viewer's emoji reaction on [messageId]; sending the
+  /// same emoji again removes it server-side. Returns the fresh aggregate.
+  Future<List<MessageReaction>> react(int messageId, String emoji) async {
+    final json = await _api.postJson('/api/v1/messages', {
+      'action': 'react',
+      'message_id': messageId,
+      'emoji': emoji,
+    });
+    return [
+      for (final r in json['reactions'] as List<dynamic>? ?? const [])
+        if (r is Map<String, dynamic>) MessageReaction.fromJson(r),
+    ];
   }
 
   /// Blocks the other participant of [conversationId]. While a block
@@ -307,8 +363,18 @@ String formatMessageTime(String dbDateTime) {
   final t = parseDbTime(dbDateTime)?.toLocal();
   if (t == null) return '';
   const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
   final ampm = t.hour < 12 ? 'AM' : 'PM';

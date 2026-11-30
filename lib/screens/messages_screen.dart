@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/material.dart';
@@ -8,14 +9,15 @@ import '../api/auth_service.dart';
 import '../api/messages_service.dart';
 import '../config/app_config.dart';
 import '../main.dart';
+import '../services/analytics_service.dart';
 import '../services/message_notifications.dart';
 import '../services/realtime_service.dart';
 import '../theme/enclavd_theme.dart';
 import '../widgets/enclavd_avatar.dart';
-import '../widgets/error_view.dart';
-import '../widgets/field_icon.dart';
+import '../widgets/shimmer.dart';
+import '../widgets/ui/app_empty_state.dart';
+import '../widgets/ui/app_motion.dart';
 import 'chat_screen.dart';
-import '../services/analytics_service.dart';
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({
@@ -207,7 +209,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
       final b = _conversations[i];
       if (a.id != b.id ||
           a.lastMessage != b.lastMessage ||
-          a.unreadCount != b.unreadCount) {
+          a.unreadCount != b.unreadCount ||
+          a.updatedAt != b.updatedAt ||
+          a.isOnline != b.isOnline) {
         return false;
       }
     }
@@ -240,67 +244,96 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final unreadTotal =
+        _conversations.fold<int>(0, (sum, c) => sum + c.unreadCount);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages',
-            style: TextStyle(fontWeight: FontWeight.w600)),
+        title: Text(
+          'Messages',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          if (unreadTotal > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: _UnreadPill(count: unreadTotal),
+            ),
+        ],
       ),
       body: SafeArea(
         // Gesture-nav phones draw under the system bar; keep the last row reachable.
         top: false,
-        child: Column(
-          children: [
-            if (_conversations.isNotEmpty && _loadedOnce) _buildSearchField(),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: _loadConversations,
-                color: context.enclavd.link,
-                child: _buildBody(),
-              ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
+                if (_conversations.isNotEmpty && _loadedOnce)
+                  _buildSearchField(),
+                Expanded(child: _buildBody()),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildSearchField() {
+    final palette = context.enclavd;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: TextField(
+        key: const ValueKey('conversation-search'),
         controller: _search,
         onChanged: (value) => setState(() => _query = value),
-        style: TextStyle(color: context.enclavd.textPrimary, fontSize: 14),
+        textInputAction: TextInputAction.search,
+        style: TextStyle(color: palette.textPrimary, fontSize: 14),
         decoration: InputDecoration(
           hintText: 'Search conversations',
-          hintStyle: TextStyle(
-              color: context.enclavd.textSecondary.withValues(alpha: 0.7)),
+          hintStyle:
+              TextStyle(color: palette.textSecondary.withValues(alpha: 0.7)),
           isDense: true,
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          prefixIcon: FieldIcon(FontAwesomeIcons.magnifyingGlass,
-              size: 15, color: context.enclavd.textSecondary),
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          prefixIcon: SizedBox(
+            width: 42,
+            child: Center(
+              child: FaIcon(
+                FontAwesomeIcons.magnifyingGlass,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
           suffixIcon: _query.isEmpty
               ? null
               : IconButton(
-                  icon: Icon(Icons.close,
-                      size: 17, color: context.enclavd.textSecondary),
+                  tooltip: 'Clear search',
+                  icon: FaIcon(
+                    FontAwesomeIcons.circleXmark,
+                    size: 15,
+                    color: palette.textSecondary,
+                  ),
                   onPressed: () {
                     _search.clear();
                     setState(() => _query = '');
                   },
                 ),
           filled: true,
-          fillColor: Theme.of(context).brightness == Brightness.light
-              ? const Color(0x0F111827) // gray-900/[0.06]
-              : const Color(0x0DFFFFFF), // white/[0.05]
+          fillColor: palette.card,
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8), // rounded-lg
-            borderSide: BorderSide(color: context.enclavd.border), // white/10
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: palette.border),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: context.enclavd.link, width: 2),
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: palette.link, width: 2),
           ),
         ),
       ),
@@ -308,200 +341,376 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Widget _buildBody() {
+    final palette = context.enclavd;
     if (_loading && !_loadedOnce) {
-      return ListView(
+      return ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: const [
-          _ConversationRowSkeleton(),
-          _ConversationRowSkeleton(),
-          _ConversationRowSkeleton(),
-        ],
+        padding: const EdgeInsets.only(top: 4, bottom: 16),
+        itemCount: 6,
+        itemBuilder: (_, __) => const _ConversationRowSkeleton(),
       );
     }
     if (_error != null && _conversations.isEmpty) {
-      return ErrorView(message: _error!, onRetry: _loadConversations);
+      return RefreshIndicator(
+        onRefresh: _loadConversations,
+        color: palette.link,
+        backgroundColor: palette.card,
+        child: _centeredScrollable(
+          AppEmptyState(
+            icon: FontAwesomeIcons.triangleExclamation,
+            title: 'Could not load conversations',
+            message: _error,
+            actionLabel: 'Try again',
+            onAction: _loadConversations,
+            compact: true,
+          ),
+        ),
+      );
     }
     if (_conversations.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          const SizedBox(height: 140),
-          FaIcon(FontAwesomeIcons.paperPlane,
-              color: context.enclavd.textSecondary, size: 56),
-          const SizedBox(height: 16),
-          Text(
-            'No conversations yet',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: context.enclavd.textPrimary,
-                fontSize: 17,
-                fontWeight: FontWeight.w600),
+      return RefreshIndicator(
+        onRefresh: _loadConversations,
+        color: palette.link,
+        backgroundColor: palette.card,
+        child: _centeredScrollable(
+          const AppEmptyState(
+            icon: FontAwesomeIcons.solidCommentDots,
+            title: 'No conversations yet',
+            message: 'Open a member\u2019s profile and tap Message to start a '
+                'conversation.',
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              'Open a member\u2019s profile and tap Message to start a '
-              'conversation.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: context.enclavd.textSecondary,
-                  fontSize: 13,
-                  height: 1.4),
-            ),
-          ),
-        ],
+        ),
       );
     }
     final visible = _visibleConversations;
     if (visible.isEmpty) {
-      // The inbox has rows but the search matched none.
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          const SizedBox(height: 160),
-          Text(
-            'No conversations found',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: context.enclavd.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w600),
+      return RefreshIndicator(
+        onRefresh: _loadConversations,
+        color: palette.link,
+        backgroundColor: palette.card,
+        child: _centeredScrollable(
+          const AppEmptyState(
+            icon: FontAwesomeIcons.magnifyingGlass,
+            title: 'No conversations found',
+            message: 'Try a different name.',
+            compact: true,
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Try a different name.',
-            textAlign: TextAlign.center,
-            style:
-                TextStyle(color: context.enclavd.textSecondary, fontSize: 13),
-          ),
-        ],
+        ),
       );
     }
-    return ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      itemCount: visible.length,
-      itemBuilder: (context, index) {
-        final conversation = visible[index];
-        return _ConversationRow(
-          key: ValueKey(conversation.id),
-          conversation: conversation,
-          onTap: () => _openConversation(conversation),
+    final entries = _groupedEntries(visible);
+    return RefreshIndicator(
+      onRefresh: _loadConversations,
+      color: palette.link,
+      backgroundColor: palette.card,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 2, bottom: 24),
+        itemCount: entries.length,
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          if (entry is String) {
+            return _SectionHeader(label: entry);
+          }
+          final conversation = entry as Conversation;
+          return _ConversationEntrance(
+            index: index,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+              child: _ConversationRow(
+                key: ValueKey(conversation.id),
+                conversation: conversation,
+                onTap: () => _openConversation(conversation),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Day-grouped inbox entries: `String` section labels and `Conversation`s.
+  List<Object> _groupedEntries(List<Conversation> conversations) {
+    final out = <Object>[];
+    String? current;
+    for (final conversation in conversations) {
+      final label = _dayLabel(conversation.updatedAt);
+      if (label != current) {
+        out.add(label);
+        current = label;
+      }
+      out.add(conversation);
+    }
+    return out;
+  }
+
+  String _dayLabel(String dbUtc) {
+    final time = parseDbTime(dbUtc)?.toLocal();
+    if (time == null) return 'Earlier';
+    final now = DateTime.now();
+    final day = DateTime(time.year, time.month, time.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final days = today.difference(day).inDays;
+    if (days <= 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    if (days < 7) return 'This week';
+    if (days < 30) return 'This month';
+    return 'Earlier';
+  }
+
+  /// Centers a state inside a viewport-sized scroller so pull-to-refresh
+  /// still works when there is nothing to scroll.
+  Widget _centeredScrollable(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(child: child),
+          ),
         );
       },
     );
   }
 }
 
+class _UnreadPill extends StatelessWidget {
+  const _UnreadPill({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.link.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        count > 99 ? '99+ new' : '$count new',
+        style: TextStyle(
+          color: palette.link,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      child: Text(
+        label.toUpperCase(),
+        style: TextStyle(
+          color: context.enclavd.textSecondary,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 1.1,
+        ),
+      ),
+    );
+  }
+}
+
 class _ConversationRow extends StatelessWidget {
-  const _ConversationRow(
-      {super.key, required this.conversation, required this.onTap});
+  const _ConversationRow({
+    super.key,
+    required this.conversation,
+    required this.onTap,
+  });
 
   final Conversation conversation;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.enclavd;
     final unread = conversation.unreadCount;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        // Unread rows keep the site's faint highlight (white/[0.05]).
-        decoration: BoxDecoration(
-          color: unread > 0
-              ? context.enclavd.textSecondary.withValues(alpha: 0.12)
-              : Colors.transparent,
-          border: Border(bottom: BorderSide(color: context.enclavd.divider)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            // Avatar with the site's online dot (green-500 within 5 min).
-            Stack(
-              children: [
-                EnclavdAvatar(
-                  size: 40, // w-10 h-10
-                  url: resolveAvatarUrl(
-                      AppConfig.apiBaseUrl, conversation.participantAvatar),
-                  rank: conversation.participantRank,
-                ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: Container(
-                    width: 12, // w-3 h-3
-                    height: 12,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: conversation.isOnline
-                          ? const Color(0xFF22C55E) // bg-green-500
-                          : const Color(0xFF6B7280), // bg-gray-500
-                      border: Border.all(
-                          color: context.enclavd.background, // border-gray-900
-                          width: 2),
-                    ),
-                  ),
-                ),
-              ],
+    final preview = conversation.lastMessage.isEmpty
+        ? 'No messages yet'
+        : conversation.lastMessage;
+    final time = relativeTime(conversation.updatedAt);
+    final semantics = [
+      conversation.participantName,
+      if (unread > 0) '$unread unread',
+      preview,
+      if (time.isNotEmpty) time,
+    ].join('. ');
+
+    return Semantics(
+      button: true,
+      label: semantics,
+      child: ExcludeSemantics(
+        child: Material(
+          color:
+              unread > 0 ? palette.link.withValues(alpha: 0.06) : palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: unread > 0
+                  ? palette.link.withValues(alpha: 0.24)
+                  : palette.border,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          conversation.participantName,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.enclavd.textPrimary,
-                            fontSize: 14, // text-sm
-                            fontWeight: FontWeight.w600, // font-semibold
-                          ),
-                        ),
-                      ),
-                      if (unread > 0) ...[
-                        const SizedBox(width: 8),
-                        // Site badge: bg-red-500 rounded-full, count.
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444), // bg-red-500
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '$unread',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11, // text-[11px]
-                              fontWeight: FontWeight.w500, // font-medium
+                  _PresenceAvatar(
+                    url: resolveAvatarUrl(
+                      AppConfig.apiBaseUrl,
+                      conversation.participantAvatar,
+                    ),
+                    rank: conversation.participantRank,
+                    online: conversation.isOnline,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                conversation.participantName,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 14.5,
+                                  fontWeight: unread > 0
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
+                              ),
                             ),
-                          ),
+                            if (time.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                time,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: unread > 0
+                                      ? palette.textPrimary
+                                          .withValues(alpha: 0.82)
+                                      : palette.textSecondary,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            if (unread > 0) ...[
+                              const SizedBox(width: 10),
+                              _UnreadBadge(count: unread),
+                            ],
+                          ],
                         ),
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    conversation.lastMessage.isEmpty
-                        ? 'No messages yet'
-                        : conversation.lastMessage,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.enclavd.textSecondary,
-                      fontSize: 12, // text-xs
                     ),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _UnreadBadge extends StatelessWidget {
+  const _UnreadBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 19),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: palette.link,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: palette.background,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _PresenceAvatar extends StatelessWidget {
+  const _PresenceAvatar({
+    required this.url,
+    required this.rank,
+    required this.online,
+  });
+
+  final String url;
+  final String? rank;
+  final bool online;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          EnclavdAvatar(size: 44, url: url, rank: rank),
+          if (online)
+            Positioned(
+              right: -1,
+              bottom: -1,
+              child: Container(
+                width: 13,
+                height: 13,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF22C55E),
+                  border: Border.all(color: palette.background, width: 2.5),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -512,63 +721,88 @@ class _ConversationRowSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.enclavd.divider)),
-      ),
-      child: const Row(
-        children: [
-          ShimmerCircle(),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ShimmerBar(width: 140, height: 14),
-                SizedBox(height: 8),
-                ShimmerBar(width: 220, height: 12),
-              ],
+    final palette = context.enclavd;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: palette.card,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: palette.border),
+        ),
+        child: const Row(
+          children: [
+            ShimmerBox(width: 44, height: 44, shape: BoxShape.circle),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ShimmerBox(width: 128, height: 13),
+                  SizedBox(height: 8),
+                  ShimmerBox(width: 210, height: 11),
+                ],
+              ),
             ),
-          ),
-        ],
+            SizedBox(width: 12),
+            ShimmerBox(width: 28, height: 10),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Minimal shimmer primitives (the full shimmer lives in widgets/shimmer.dart).
-class ShimmerCircle extends StatelessWidget {
-  const ShimmerCircle({super.key});
+/// Fades and lifts each row in, so opening the inbox reads as a list
+/// arriving instead of a screen swap. Reduced-motion platforms get the
+/// final frame immediately.
+class _ConversationEntrance extends StatefulWidget {
+  const _ConversationEntrance({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: context.enclavd.cardSecondary,
-      ),
-    );
-  }
+  State<_ConversationEntrance> createState() => _ConversationEntranceState();
 }
 
-class ShimmerBar extends StatelessWidget {
-  const ShimmerBar({super.key, required this.width, required this.height});
+class _ConversationEntranceState extends State<_ConversationEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _slide;
 
-  final double width;
-  final double height;
+  @override
+  void initState() {
+    super.initState();
+    final delay = Duration(milliseconds: 26 * math.min(widget.index, 8));
+    final total = AppMotion.normal + delay;
+    final start = delay.inMilliseconds / total.inMilliseconds;
+    _controller = AnimationController(vsync: this, duration: total)..forward();
+    final curved = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(start, 1, curve: AppMotion.enter),
+    );
+    _opacity = curved;
+    _slide = Tween<Offset>(
+      begin: const Offset(0, 0.05),
+      end: Offset.zero,
+    ).animate(curved);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: context.enclavd.cardSecondary,
-        borderRadius: BorderRadius.circular(4),
-      ),
+    if (AppMotion.reduced(context)) return widget.child;
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(position: _slide, child: widget.child),
     );
   }
 }
