@@ -1,4 +1,4 @@
-# iOS push and Universal Links setup
+# iOS push setup
 
 The Flutter side now registers an iOS device through FCM and stores
 `platform = 'ios'` in `push_tokens`. APNs delivery is done by FCM, so the
@@ -7,19 +7,17 @@ backend keeps using the existing FCM service account and only differs in the
 
 Bundle ID: `com.enclavd.app`
 Apple Team ID: `J9U9YXJ466`
-Associated domain: `enclavd.com`
 
 ## 1. Apple Developer portal
 
 1. Open **Certificates, Identifiers & Profiles → Identifiers → App IDs** and
    edit `com.enclavd.app`.
 2. Enable **Push Notifications**.
-3. Enable **Associated Domains**.
-4. Open **Keys → +**, enable **Apple Push Notifications service (APNs)**,
+3. Open **Keys → +**, enable **Apple Push Notifications service (APNs)**,
    download the `.p8` file once and note the **Key ID**. This is the key
    Firebase uses; it is not committed to the repo.
-5. Regenerate the App Store provisioning profile for `com.enclavd.app` after
-   adding both capabilities, then install it on the build machine.
+4. Regenerate the App Store provisioning profile for `com.enclavd.app` after
+   enabling Push Notifications, then install it on the build machine.
 
 ## 2. Firebase console
 
@@ -49,10 +47,8 @@ Do not add it to the Xcode Resources group as well; the build phase owns it.
 
 The following are already committed and must stay:
 
-- `ios/Runner/Runner.entitlements` — `aps-environment` and
-  `applinks:enclavd.com`
-- `ios/Runner/Info.plist` — `remote-notification` background mode and the
-  `enclavd://` URL scheme
+- `ios/Runner/Runner.entitlements` — `aps-environment`
+- `ios/Runner/Info.plist` — `remote-notification` background mode
 - `ios/Runner/AppDelegate.swift` — Firebase/APNs registration, guarded so a
   missing plist cannot crash the app
 - `ios/Runner.xcodeproj/project.pbxproj` — entitlements, push/background
@@ -75,17 +71,6 @@ Deploy these changes to production:
 
 - `services/webserver/public_html/config/push.php`
 - `services/webserver/public_html/api/v1/push.php`
-- `services/webserver/public_html/.well-known/apple-app-site-association`
-- `services/webserver/public_html/.well-known/.htaccess`
-
-The AASA file must be served as `application/json`:
-
-```sh
-curl -sI https://enclavd.com/.well-known/apple-app-site-association
-```
-
-Expected: `200` and `Content-Type: application/json`.
-
 The `push_tokens` table needs no migration. Its existing `platform` column is
 `VARCHAR(32)` and accepts `ios`.
 
@@ -113,33 +98,7 @@ If iOS throttles them, the app still fetches on next foreground/periodic
 refresh; for a guaranteed visible alert the server would need an alert
 payload, which is intentionally not used for this sync signal.
 
-## 6. Universal Links
-
-The AASA file maps:
-
-- `/post/*`
-- `/u/*`
-- `/messages/*`
-- `/quote`
-
-The entitlement is already in `Runner.entitlements`, and the `enclavd://`
-scheme is registered for non-Universal-Link fallbacks. Confirm the capability
-on the App ID and provisioning profile. Full in-app routing of an incoming
-link (including a cold-start link held behind the login gate) is a separate
-change; the server and native association pieces are in place.
-
-Test from Notes or Safari:
-
-```
-https://enclavd.com/post/157
-```
-
-The link should open the app once the associated-domains profile is
-installed. If it opens Safari instead, check that the AASA is reachable, the
-App ID matches `J9U9YXJ466.com.enclavd.app`, and the device has fetched a
-fresh AASA after the profile was installed.
-
-## 7. F-Droid and Play
+## 6. F-Droid and Play
 
 F-Droid still runs `tool/strip_firebase.py` before `pub get`, which removes
 the Firebase packages and points `transport_selector.dart` at
