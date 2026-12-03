@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches EnclavdPalette.background (gray-950). The Flutter splash
+         paints the member card over this same surface, so the native launch
+         window must not flash a lighter color. -->
+    <color name="launch_background">#030712</color>
+</resources>

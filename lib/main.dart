@@ -39,6 +39,7 @@ import 'screens/register_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/verify_email_screen.dart';
 import 'services/analytics_service.dart';
+import 'services/cached_user.dart';
 import 'services/daily_quote_service.dart';
 import 'services/message_notification_source.dart';
 import 'services/message_notifications.dart';
@@ -110,7 +111,10 @@ Future<void> main(List<String> args) async {
   // Read the stored brightness before the first frame so a light-mode
   // user never sees a dark flash.
   await ThemePrefs.init();
-  runApp(const EnclavdApp());
+  // The splash card is drawn from the last known identity, before any
+  // network call, so a cold start shows the member immediately.
+  final cachedUser = await CachedUserStore.load();
+  runApp(EnclavdApp(cachedUser: cachedUser));
 }
 
 /// The app's ONE navigator key; deep links (quote notification tap) push
@@ -219,7 +223,12 @@ class AppServices {
     final store = PrefsSessionStore(prefs);
     final api = ApiClient(store: store, deviceId: store.deviceId());
     await api.restoreSession();
-    final auth = AuthService(api, apiBaseUrl: AppConfig.apiBaseUrl);
+    final auth = AuthService(
+      api,
+      apiBaseUrl: AppConfig.apiBaseUrl,
+      onUser: (user) => unawaited(CachedUserStore.save(user)),
+      onSignedOut: () => unawaited(CachedUserStore.clear()),
+    );
     // One plugin-backed notifier shared by Message and Social
     // notifications, so the plugin initializes exactly once.
     final notifier = FlutterLocalNotifier(
@@ -308,7 +317,11 @@ class AppServices {
 }
 
 class EnclavdApp extends StatelessWidget {
-  const EnclavdApp({super.key});
+  const EnclavdApp({super.key, this.cachedUser});
+
+  /// Last identity persisted by the signed-in session; null on a fresh
+  /// install or after logout.
+  final CurrentUser? cachedUser;
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +341,7 @@ class EnclavdApp extends StatelessWidget {
         builder: (context, child) => MediaQuery.withNoTextScaling(
           child: child ?? const SizedBox.shrink(),
         ),
-        home: const SplashScreen(),
+        home: SplashScreen(cachedUser: cachedUser),
         routes: {
           LoginScreen.routeName: (_) => const LoginScreen(),
           RegisterScreen.routeName: (_) => const RegisterScreen(),
