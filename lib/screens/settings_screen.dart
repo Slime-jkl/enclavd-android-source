@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,7 +21,8 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   static const _prefsKey = 'sounds_enabled';
   static const _notifPrefsKey = MessageNotifications.enabledPrefsKey;
   static const _socialNotifPrefsKey = SocialNotifications.enabledPrefsKey;
@@ -34,7 +37,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     trackScreen('/settings');
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The user may have changed notification permission in iOS/Android
+    // Settings; re-scan as soon as the app is back in the foreground.
+    if (state == AppLifecycleState.resumed) _refreshOsBlocked();
   }
 
   Future<void> _load() async {
@@ -98,11 +115,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   String get _deliveryModeText {
     final mode = PushManager.instance?.activeLabel;
+    if (Platform.isIOS) {
+      if (mode != null && mode != PushManager.fallbackLabel) {
+        return '$mode - instant background alerts';
+      }
+      return 'Push is not active - allow notifications in iOS Settings '
+          'and reopen the app';
+    }
     if (mode != null && mode != PushManager.fallbackLabel) {
       return '$mode - instant background alerts';
     }
     return '15-minute background checks - install a Unified Push '
         'distributor (ntfy, Conversations, NextPush) for instant alerts';
+  }
+
+  String get _iosPermissionText {
+    if (_osBlocked == null) return 'Checking notification permission...';
+    return _osBlocked!
+        ? 'Blocked - Enclavd cannot show alerts'
+        : 'Allowed - alerts can appear';
   }
 
   @override
@@ -270,6 +301,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 fontSize: 13, color: context.enclavd.link)),
                       ),
                     ],
+                  ),
+                ),
+              ),
+            ],
+            if (Platform.isIOS) ...[
+              const SizedBox(height: 10),
+              Material(
+                color: context.enclavd.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: context.enclavd.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: FaIcon(FontAwesomeIcons.bell,
+                      color: context.enclavd.link, size: 18),
+                  title: const Text('iOS notifications'),
+                  subtitle: Text(_iosPermissionText,
+                      style: const TextStyle(fontSize: 12.5)),
+                  trailing: TextButton(
+                    onPressed: () => MessageNotifications.instance
+                        ?.openOsNotificationSettings(),
+                    child: Text('Open',
+                        style: TextStyle(
+                            fontSize: 13, color: context.enclavd.link)),
                   ),
                 ),
               ),
