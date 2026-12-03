@@ -874,7 +874,7 @@ class _FeedScreenState extends State<FeedScreen>
         if (didPop) return;
         // Back closes the user menu before it changes destination.
         if (_drawerOpen) {
-          _scaffoldKey.currentState?.closeEndDrawer();
+          _scaffoldKey.currentState?.closeDrawer();
           return;
         }
         final home = tabs.indexWhere((tab) => tab.url == '');
@@ -882,13 +882,24 @@ class _FeedScreenState extends State<FeedScreen>
       },
       child: Scaffold(
         key: _scaffoldKey,
-        onEndDrawerChanged: (open) {
+        onDrawerChanged: (open) {
           if (!mounted || _drawerOpen == open) return;
           setState(() => _drawerOpen = open);
         },
         appBar: AppBar(
-          // Site header: logo leading, notification icons on the right.
-          titleSpacing: 16,
+          // Site header: menu leading, then the logo; notification icons on
+          // the right.
+          leading: IconButton(
+            key: const ValueKey('header-menu'),
+            icon: FaIcon(
+              FontAwesomeIcons.bars,
+              size: 20,
+              color: context.enclavd.textSecondary,
+            ),
+            tooltip: 'Menu',
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
+          titleSpacing: 8,
           title: const BrandLogo(height: 22),
           actions: [
             // News link, moved out of the bottom navigation into the header
@@ -1006,25 +1017,13 @@ class _FeedScreenState extends State<FeedScreen>
                 ],
               ),
             ],
-            // Settings belong to the profile destination; other tabs keep the
-            // header clean for notifications and messages.
-            if (_navIndex >= tabs.length && _services != null)
-              IconButton(
-                key: const ValueKey('profile-settings'),
-                icon: FaIcon(
-                  FontAwesomeIcons.gear,
-                  size: 19,
-                  color: context.enclavd.textSecondary,
-                ),
-                tooltip: 'Settings',
-                onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
-              ),
           ],
         ),
-        // The side menu opposite the logo (site's user-menu dropdown).
-        endDrawer: _services == null
+        // The user menu lives in the header now, opened by the leading menu
+        // button on every destination.
+        drawer: _services == null
             ? null
-            : UserMenuDrawer(auth: _services!.auth, onSignOut: _logout),
+            : UserMenuDrawer(onSignOut: _logout),
         // Tabs switch in place, keeping scroll positions; header, drawer and
         // bottom nav stay common.
         body: Column(
