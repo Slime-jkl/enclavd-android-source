@@ -357,7 +357,9 @@ jobs:
   ios:
     name: iOS IPA (unsigned)
     if: github.event.inputs.build_ios == 'true'
-    runs-on: macos-latest
+    # Pinned to macOS 15: a separate hosted pool from macos-26/macos-latest,
+    # which was queueing indefinitely. The unsigned build only needs Xcode.
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -441,7 +443,11 @@ jobs:
   ios_release:
     name: iOS release (TestFlight)
     if: github.event.inputs.release_ios == 'true'
-    runs-on: macos-latest
+    # Pinned to macOS 15: a separate hosted pool from macos-26/macos-latest,
+    # which was queueing indefinitely. Xcode 26 is selected explicitly below
+    # because this image defaults to Xcode 16.4 and App Store uploads need the
+    # iOS 26 SDK.
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - name: Checkout
@@ -453,6 +459,19 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: 'stable'
           cache: true
+
+      - name: Select Xcode 26 (App Store SDK)
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$XCODE_APP" ]; then
+            echo "No Xcode 26.x found on this image; installed Xcodes:" >&2
+            ls -d /Applications/Xcode*.app >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Enable Swift Package Manager
         run: flutter config --enable-swift-package-manager
