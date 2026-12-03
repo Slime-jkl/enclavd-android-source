@@ -69,6 +69,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # GitHub's shared runner IPs get 403/429 from Maven Central. Google's
+      # mirror serves the same artifacts; real Maven Central stays last as a
+      # fallback so brand-new releases the mirror has not copied yet work.
+      - name: Route Maven Central through its mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cp .github/gradle/maven_central_mirror.gradle "$HOME/.gradle/init.d/"
+          head -n 5 "$HOME/.gradle/init.d/maven_central_mirror.gradle"
+
       # F-Droid reference-binary env alignment
       # The pipe (fdroidserver buildserver-trixie image) rebuilds the same
       # commit and byte-compares against the binary we publish. tool/
@@ -493,18 +502,17 @@ jobs:
 
           IDENTITIES=$(security find-identity -v -p codesigning "$KEYCHAIN")
           echo "$IDENTITIES"
-          SIGNING_IDENTITY=$(printf '%s\n' "$IDENTITIES" | sed -n 's/.*"\(.*\)"/\1/p' | head -n 1)
-          if [ -z "$SIGNING_IDENTITY" ]; then
-            echo "::error::The imported .p12 contains no code-signing identity."
+          # Pick the distribution line explicitly so the display name and the
+          # SHA-1 hash below belong to the same identity.
+          IDENTITY_LINE=$(printf '%s\n' "$IDENTITIES" \
+            | grep -E '^[[:space:]]*[0-9]+\) [0-9A-Fa-f]{40} ".*Distribution.*"[[:space:]]*$' \
+            | head -n 1) || true
+          if [ -z "$IDENTITY_LINE" ]; then
+            echo "::error::No Apple Distribution identity found in the imported .p12. TestFlight needs an Apple Distribution certificate and an App Store provisioning profile."
             exit 1
           fi
-          case "$SIGNING_IDENTITY" in
-            *Distribution*) ;;
-            *)
-              echo "::error::Imported identity '$SIGNING_IDENTITY' is not a Distribution certificate. TestFlight needs an Apple Distribution certificate and an App Store provisioning profile."
-              exit 1
-              ;;
-          esac
+          SIGNING_IDENTITY_HASH=$(printf '%s\n' "$IDENTITY_LINE" | awk '{print $2}')
+          SIGNING_IDENTITY=$(printf '%s\n' "$IDENTITY_LINE" | sed -n 's/.*"\(.*\)"/\1/p')
 
           # Read the profile metadata. A development profile (get-task-allow=true)
           # cannot be exported for App Store/TestFlight.
@@ -536,6 +544,7 @@ jobs:
           {
             echo "KEYCHAIN=$KEYCHAIN"
             echo "SIGNING_IDENTITY=$SIGNING_IDENTITY"
+            echo "SIGNING_IDENTITY_HASH=$SIGNING_IDENTITY_HASH"
             echo "PROFILE_NAME=$PROFILE_NAME"
             echo "TEAM_ID=$TEAM_ID"
           } >> "$GITHUB_ENV"
@@ -544,12 +553,26 @@ jobs:
       # package) without compiling, so the archive below is the only compile.
       - name: Generate iOS build configuration
         run: |
+          set -euo pipefail
           flutter build ios --config-only --release --no-codesign \
             --build-number="${GITHUB_RUN_NUMBER}" \
             --dart-define=ENCLAVD_FLAVOR=play \
             --dart-define=ENCLAVD_FEATURE_NOTIFICATIONS=true \
             --dart-define=ENCLAVD_FEATURE_CHAT=true \
             --dart-define=ENCLAVD_FEATURE_SEARCH=true
+
+          # Scoped to the Runner target: command-line overrides reach every
+          # target (including SPM packages) and the conditional key breaks at
+          # the first '=' there. Release.xcconfig is only used by the app.
+          printf '\n' >> ios/Flutter/Release.xcconfig
+          {
+            echo "CODE_SIGN_STYLE = Manual"
+            echo "DEVELOPMENT_TEAM = $TEAM_ID"
+            echo "CODE_SIGN_IDENTITY = $SIGNING_IDENTITY_HASH"
+            echo "CODE_SIGN_IDENTITY[sdk=iphoneos*] = $SIGNING_IDENTITY_HASH"
+            echo "PROVISIONING_PROFILE_SPECIFIER = \"$PROFILE_NAME\""
+          } >> ios/Flutter/Release.xcconfig
+          tail -n 8 ios/Flutter/Release.xcconfig
 
       - name: Archive with manual signing
         run: |
@@ -564,11 +587,6 @@ jobs:
             -clonedSourcePackagesDirPath build/ios/SourcePackages \
             -skipPackagePluginValidation \
             -skipPackageSignatureValidation \
-            CODE_SIGN_STYLE=Manual \
-            DEVELOPMENT_TEAM="$TEAM_ID" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
-            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
-            "CODE_SIGN_IDENTITY[sdk=iphoneos*]=$SIGNING_IDENTITY" \
             OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN"
 
       - name: Export signed IPA
