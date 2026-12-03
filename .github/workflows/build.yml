@@ -589,7 +589,7 @@ jobs:
             echo "DEVELOPMENT_TEAM = $TEAM_ID"
             echo "CODE_SIGN_IDENTITY = $SIGNING_IDENTITY_HASH"
             echo "CODE_SIGN_IDENTITY[sdk=iphoneos*] = $SIGNING_IDENTITY_HASH"
-            echo "PROVISIONING_PROFILE_SPECIFIER = \"$PROFILE_NAME\""
+            echo "PROVISIONING_PROFILE_SPECIFIER = $PROFILE_NAME"
           } >> ios/Flutter/Release.xcconfig
           tail -n 8 ios/Flutter/Release.xcconfig
 
