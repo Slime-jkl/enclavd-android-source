@@ -36,6 +36,21 @@ class CurrentUser {
       ? '$base$profilePictureUrl'
       : profilePictureUrl;
 
+  /// The cacheable subset. The splash card reads this back before the
+  /// network answers, so it must round-trip through [fromJson].
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'username': username,
+        'profile_picture_url': profilePictureUrl,
+        'rank': rank,
+        'personality_type': personalityType,
+        'prestige': prestige,
+        'is_admin': isAdmin,
+        'date_created': dateCreated,
+        'is_active': !banned,
+        'block_reason': blockReason,
+      };
+
   factory CurrentUser.fromJson(Map<String, dynamic> json) => CurrentUser(
         id: (json['id'] as num?)?.toInt() ?? 0,
         username: json['username'] as String? ?? '',
@@ -118,10 +133,22 @@ Future<Gate> resolveGate(CurrentUser user, SiteConfigService config) async {
 /// for the login_token, POST /auth; success 302s to /feed, failure back
 /// to /login with a session flash.
 class AuthService {
-  AuthService(this._api, {required this.apiBaseUrl});
+  AuthService(
+    this._api, {
+    required this.apiBaseUrl,
+    this.onUser,
+    this.onSignedOut,
+  });
 
   final ApiClient _api;
   final String apiBaseUrl;
+
+  /// Fired with every successfully fetched identity so the cold-start
+  /// splash cache stays current (rank, avatar, personality...).
+  final void Function(CurrentUser user)? onUser;
+
+  /// Fired when the session is gone, so the cached splash card is dropped.
+  final void Function()? onSignedOut;
 
   /// Underlying client, for public GET endpoints with no dedicated
   /// service (e.g. the geo country/city pickers).
@@ -307,10 +334,18 @@ class AuthService {
     try {
       final json = await _api.getJson('/api/v1/me');
       final user = json['user'];
-      if (user is! Map<String, dynamic>) return null;
-      return CurrentUser.fromJson(user);
+      if (user is! Map<String, dynamic>) {
+        onSignedOut?.call();
+        return null;
+      }
+      final current = CurrentUser.fromJson(user);
+      onUser?.call(current);
+      return current;
     } on ApiException catch (e) {
-      if (e.status == 401) return null;
+      if (e.status == 401) {
+        onSignedOut?.call();
+        return null;
+      }
       rethrow;
     }
   }
@@ -326,6 +361,7 @@ class AuthService {
     // Clear BOTH the jar and the store, or a failed server-side logout
     // would leave the app "logged in" until restart.
     await _api.clearSession();
+    onSignedOut?.call();
   }
 
   /// The legacy endpoints redirect with both absolute (/feed) and RELATIVE
