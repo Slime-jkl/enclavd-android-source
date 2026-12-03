@@ -26,7 +26,7 @@ on:
         default: 'debug'
         options: ['debug', 'release']
       build_ios:
-        description: 'Also compile the iOS runner (macOS, no codesign)'
+        description: 'Also build an unsigned, sideloadable iOS IPA (macOS runner)'
         type: boolean
         default: false
 
@@ -333,33 +333,74 @@ jobs:
           path: build/app/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error
 
-  # iOS runner: present in the repo (ios/) so the project is cross-platform
-  # from day one, but compilation needs a macOS runner. Gate it behind the
-  # build_ios dispatch input so the Android pipeline stays fast. No codesign:
-  # signing is added when the iOS release pipeline is actually started.
+  # iOS sideload build: a macOS runner compiles the app WITHOUT code signing
+  # and packs Runner.app into a Payload/ IPA. Sideloadly signs that IPA with
+  # the user's own Apple ID on install, so no Apple Developer account (and no
+  # signing secrets) are needed in CI. Gate it behind the build_ios dispatch
+  # input so the Android pipeline stays fast.
+  #
+  # MUST be a release build: a debug iOS app runs Dart in JIT mode, which only
+  # works while a debugger is attached - sideloaded to a phone it cannot run.
   ios:
+    name: iOS IPA (unsigned)
     if: github.event.inputs.build_ios == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Flutter 3.47.1
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: 'stable'
           cache: true
 
+      # This project was created with Swift Package Manager (it has no
+      # ios/Podfile): plugins are resolved through SPM, not CocoaPods.
+      - name: Enable Swift Package Manager
+        run: flutter config --enable-swift-package-manager
+
       - name: Resolve dependencies
         run: flutter pub get
 
-      - name: Compile iOS runner (no codesign)
-        run: flutter build ios --debug --no-codesign
+      - name: Build unsigned iOS app (release)
+        run: |
+          # Play flavor = full feature set + production API (enclavd.com).
+          # Keep these defines in sync with the android job's play block.
+          flutter build ios --release --no-codesign \
+            --dart-define=ENCLAVD_FLAVOR=play \
+            --dart-define=ENCLAVD_FEATURE_NOTIFICATIONS=true \
+            --dart-define=ENCLAVD_FEATURE_CHAT=true \
+            --dart-define=ENCLAVD_FEATURE_SEARCH=true
 
-      - name: Upload iOS artifact
+      # Sideloadly needs an .ipa, not a bare .app directory (the old artifact
+      # could not be installed on a phone). An IPA is just Payload/<App>.app
+      # zipped - no signature is added here; Sideloadly re-signs on install.
+      - name: Package Payload IPA
+        run: |
+          set -euo pipefail
+          APP=build/ios/iphoneos/Runner.app
+          if [ ! -d "$APP" ]; then
+            echo "FAIL: $APP was not produced"
+            find build/ios -maxdepth 3 -type d | head -50
+            exit 1
+          fi
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R "$APP" build/ios/ipa/Payload/Runner.app
+          cd build/ios/ipa
+          # -y keeps symlinks as symlinks; -r recurses; -q quiet.
+          zip -qry Enclavd-unsigned.ipa Payload
+          echo "IPA: $(pwd)/Enclavd-unsigned.ipa ($(du -h Enclavd-unsigned.ipa | cut -f1))"
+          # Fail loudly if the bundle layout is wrong (Sideloadly would too).
+          unzip -l Enclavd-unsigned.ipa | grep -E 'Payload/Runner\.app/Info\.plist'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/Runner.app/Info.plist
+
+      - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: enclavd-ios
-          path: build/ios/iphoneos/*.app
+          name: enclavd-ios-ipa
+          path: build/ios/ipa/Enclavd-unsigned.ipa
           if-no-files-found: error
