@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -27,13 +28,14 @@ class FcmTransport implements PushTransport {
 
   String? _token;
   StreamSubscription<RemoteMessage>? _messageSub;
+  StreamSubscription<RemoteMessage>? _openedSub;
   StreamSubscription<String>? _tokenSub;
 
   @override
   String get id => transportId;
 
   @override
-  String get label => 'FCM push';
+  String get label => Platform.isIOS ? 'APNs push (via FCM)' : 'FCM push';
 
   /// Registers the killed-process callback; called from main() before the
   /// engine starts.
@@ -50,6 +52,23 @@ class FcmTransport implements PushTransport {
     // absent or the device has no Google Play services.
     await Firebase.initializeApp();
     final messaging = FirebaseMessaging.instance;
+    if (Platform.isIOS) {
+      // The permission prompt is a no-op after the first answer; the
+      // settings screen re-reads the live status and offers Open Settings.
+      final settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      debugPrint(
+          'push: iOS notification permission ${settings.authorizationStatus}');
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      await _waitForApnsToken(messaging);
+    }
     final token = await messaging.getToken();
     if (token == null || token.isEmpty) {
       throw StateError('FCM token unavailable');
@@ -59,7 +78,18 @@ class FcmTransport implements PushTransport {
     // backup when a socket is down (shared dedupe makes it harmless).
     // (v16 API note: onMessage is a STATIC getter; onTokenRefresh below
     // is an INSTANCE getter - asymmetric, don't mix them up.)
-    _messageSub = FirebaseMessaging.onMessage.listen((_) => unawaited(onSync()));
+    _messageSub =
+        FirebaseMessaging.onMessage.listen((_) => unawaited(onSync()));
+    _openedSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      unawaited(onSync());
+      debugPrint('push: notification opened: ${message.messageId ?? 'no-id'}');
+    });
+    unawaited(messaging.getInitialMessage().then((message) {
+      if (message == null) return;
+      unawaited(onSync());
+    }).catchError((Object e) {
+      debugPrint('push: initial message failed: $e');
+    }));
     _tokenSub = messaging.onTokenRefresh.listen((String refreshed) {
       _token = refreshed;
       unawaited(
@@ -68,6 +98,18 @@ class FcmTransport implements PushTransport {
     });
     await registration.register(transport: transportId, token: token);
     return true;
+  }
+
+  /// FCM's iOS token is only usable once APNs has handed the device token
+  /// to Firebase. On a cold install that can trail getToken() by a second
+  /// or two; poll briefly instead of registering a dead token.
+  Future<void> _waitForApnsToken(FirebaseMessaging messaging) async {
+    for (var i = 0; i < 20; i++) {
+      final apns = await messaging.getAPNSToken();
+      if (apns != null && apns.isNotEmpty) return;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    throw StateError('APNs token unavailable');
   }
 
   @override
@@ -82,6 +124,8 @@ class FcmTransport implements PushTransport {
   Future<void> dispose() async {
     await _messageSub?.cancel();
     _messageSub = null;
+    await _openedSub?.cancel();
+    _openedSub = null;
     await _tokenSub?.cancel();
     _tokenSub = null;
     final token = _token;

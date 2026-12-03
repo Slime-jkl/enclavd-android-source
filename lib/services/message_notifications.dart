@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
 import '../api/messages_service.dart';
@@ -187,8 +189,8 @@ Future<void> replyFromNotification(NotificationResponse response) async {
   if (response.actionId != MessageNotifications.replyActionId) return;
   final text = (response.input ?? '').trim();
   if (text.isEmpty) return;
-  final conversationId = MessageNotifications.conversationIdFromPayload(
-      response.payload);
+  final conversationId =
+      MessageNotifications.conversationIdFromPayload(response.payload);
   if (conversationId == null) return;
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -282,6 +284,7 @@ Future<void> showMessageNotificationWith(
       notificationDetails: NotificationDetails(
         android: _messageNotificationDetails(
             senderName, message, conversationId, avatarFile),
+        iOS: _darwinNotificationDetails,
       ),
       payload: 'c:$conversationId',
     );
@@ -296,6 +299,7 @@ Future<void> showMessageNotificationWith(
       notificationDetails: NotificationDetails(
         android: _messageNotificationDetails(
             senderName, message, conversationId, null),
+        iOS: _darwinNotificationDetails,
       ),
       payload: 'c:$conversationId',
     );
@@ -359,6 +363,17 @@ AndroidNotificationDetails _messageNotificationDetails(
 /// the given plugin instance. No MessagingStyle and no actions: an alert
 /// is not a conversation. [payload] rides the notification so a swipe can
 /// report the alert back (see [DismissedNotifications]).
+/// Darwin (iOS) presentation for both message and social notifications.
+/// The server push is data-only; this is what the app renders locally.
+const DarwinNotificationDetails _darwinNotificationDetails =
+    DarwinNotificationDetails(
+  presentAlert: true,
+  presentBadge: true,
+  presentSound: true,
+  presentBanner: true,
+  presentList: true,
+);
+
 Future<void> showSocialNotificationWith(
   FlutterLocalNotificationsPlugin plugin, {
   required int notificationId,
@@ -380,7 +395,10 @@ Future<void> showSocialNotificationWith(
     id: notificationId,
     title: title,
     body: body,
-    notificationDetails: const NotificationDetails(android: details),
+    notificationDetails: const NotificationDetails(
+      android: details,
+      iOS: _darwinNotificationDetails,
+    ),
     payload: payload,
   );
 }
@@ -412,35 +430,66 @@ class FlutterLocalNotifier implements LocalNotifier {
   Future<void> initialize() async {
     const settings = InitializationSettings(
       android: AndroidInitializationSettings(_icon),
+      iOS: DarwinInitializationSettings(
+        // Permission is requested deliberately after the setting toggle,
+        // not on cold start, so the prompt has context.
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      ),
     );
     await _plugin.initialize(
       settings: settings,
       onDidReceiveNotificationResponse: onResponse,
-      onDidReceiveBackgroundNotificationResponse: notificationBackgroundResponse,
+      onDidReceiveBackgroundNotificationResponse:
+          notificationBackgroundResponse,
     );
   }
 
   @override
   Future<void> requestPermission() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    if (Platform.isIOS) {
+      final ios = _plugin.resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin>();
+      await ios?.requestPermissions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      return;
+    }
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
     await android?.requestNotificationsPermission();
   }
 
   @override
   Future<bool> areNotificationsEnabled() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    if (Platform.isIOS) {
+      final ios = _plugin.resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin>();
+      final options = await ios?.checkPermissions();
+      return options?.isEnabled ?? true;
+    }
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
     return await android?.areNotificationsEnabled() ?? true;
   }
 
   @override
   Future<bool> openAppNotificationSettings() async {
-    final android = _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+    if (Platform.isIOS) {
+      final ios = _plugin.resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin>();
+      final opened = await ios?.openAppNotificationSettings() ?? false;
+      if (opened) return true;
+      // The plugin's iOS channel is the preferred path; this fallback also
+      // covers a build where the channel is unavailable.
+      return launchUrl(Uri.parse('app-settings:'),
+          mode: LaunchMode.externalApplication);
+    }
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
     return await android?.openAppNotificationSettings() ?? false;
   }
 

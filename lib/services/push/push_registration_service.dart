@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
@@ -13,7 +15,11 @@ import '../../api/api_client.dart';
 /// polling fallback keeps notifications flowing until the server side is
 /// live.
 class PushRegistrationService {
-  PushRegistrationService(this._clientFactory);
+  PushRegistrationService(this._clientFactory, {String? platform})
+      : _platform = platform ?? (Platform.isIOS ? 'ios' : 'android');
+
+  /// Registered device platform ('android' | 'ios'). Injectable for tests.
+  final String _platform;
 
   /// Late-bound to the CURRENT app container at call time (a client from
   /// the first cold-start container has an empty jar and would 401 every
@@ -34,7 +40,7 @@ class PushRegistrationService {
         'action': 'register',
         'transport': transport,
         'token': token,
-        'platform': 'android',
+        'platform': _platform,
       });
       debugPrint('push: registered $transport token');
     } catch (e) {

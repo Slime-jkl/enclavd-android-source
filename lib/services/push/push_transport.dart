@@ -81,19 +81,20 @@ class PushManager {
     final manager = PushManager._();
     instance = manager;
     if (!AppConfig.enableNotifications) return;
-    if (!Platform.isAndroid) return; // UP has no iOS impl; FCM needs APNs
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     if (AppConfig.enableFcm) {
       try {
-        final fcm = FcmTransport(registration: registration, onSync: syncFromPush);
+        final fcm =
+            FcmTransport(registration: registration, onSync: syncFromPush);
         if (await fcm.init()) manager._active = fcm;
       } catch (e) {
         debugPrint('push: FCM unavailable - $e');
       }
     }
-    if (manager._active == null) {
+    if (Platform.isAndroid && manager._active == null) {
       try {
-        final up =
-            UnifiedPushTransport(registration: registration, onSync: syncFromPush);
+        final up = UnifiedPushTransport(
+            registration: registration, onSync: syncFromPush);
         if (await up.init()) manager._active = up;
       } catch (e) {
         debugPrint('push: Unified Push unavailable - $e');

@@ -56,6 +56,25 @@ void main() {
     });
   });
 
+  test('register can pin the iOS platform', () async {
+    final client = _FakeApiClient(
+      PrefsSessionStore(await SharedPreferences.getInstance()),
+    );
+    final service = PushRegistrationService(
+      () async => client,
+      platform: 'ios',
+    );
+
+    await service.register(transport: 'fcm', token: 'apns-token');
+
+    expect(client.lastBody, {
+      'action': 'register',
+      'transport': 'fcm',
+      'token': 'apns-token',
+      'platform': 'ios',
+    });
+  });
+
   test('register skips without a session (cold start before login)', () async {
     final client = _FakeApiClient(
       PrefsSessionStore(await SharedPreferences.getInstance()),
@@ -71,7 +90,8 @@ void main() {
     expect(client.lastPath, isNull); // nothing sent, nothing thrown
   });
 
-  test('register swallows server failures (endpoint not deployed yet)', () async {
+  test('register swallows server failures (endpoint not deployed yet)',
+      () async {
     final client = _FakeApiClient(
       PrefsSessionStore(await SharedPreferences.getInstance()),
       failPost: true,
