@@ -77,7 +77,29 @@ Gradle itself.
 `fdroid` is not a normal local-run flavor: CI and the F-Droid pipe build it
 after `tool/strip_firebase.py` rewrites the pubspec and lockfile.
 
-CI (`.github/workflows/build.yml`) runs all builds.
+CI (`.github/workflows/build.yml`) runs all builds. **build_ios** produces an
+unsigned IPA; **release_ios** produces a signed App Store IPA uploaded to
+TestFlight.
+
+## iOS releases (TestFlight / App Store)
+
+`release_ios` builds with manual signing and uploads the IPA to App Store Connect
+with the App Store Connect API, so TestFlight can process the build without a Mac
+at hand. It needs these repository secrets:
+
+| Secret | What it is |
+|--------|------------|
+| `BUILD_CERTIFICATE_BASE64` | base64 of a `.p12` containing an **Apple Distribution** certificate |
+| `P12_PASSWORD` | password for that `.p12` |
+| `BUILD_PROVISION_PROFILE_BASE64` | base64 of an **App Store** provisioning profile for `com.enclavd.app` |
+| `KEYCHAIN_PASSWORD` | any throwaway password for the temporary CI keychain |
+| `APPSTORE_ISSUER_ID` | App Store Connect API issuer id (Users and Access > Integrations) |
+| `APPSTORE_API_KEY_ID` | App Store Connect API key id |
+| `APPSTORE_API_PRIVATE_KEY` | the `AuthKey_XXXX.p8` contents (raw text or base64) |
+
+The signed IPA is attached to the run as `enclavd-ios-appstore`; the unsigned
+sideload build is `enclavd-ios-ipa`. The build number is the GitHub run number, so
+every run produces a unique build.
 
 ## Layout
 
