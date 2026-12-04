@@ -78,7 +78,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     likeActive: Color(0xFFF87171), // red-400
     igniteActive: Color(0xFFFB923C), // orange-400
     warning: Color(0xFFFACC15), // yellow-400
-    error: Color(0xFFF87171), // red-400
+    error: Color(0xFFEF4444), // red-500
     rankNameColors: {
       // Staff ranks use the site's purple accent (name_color).
       'SysOp': Color(0xFFE9D5FF), // purple-200
@@ -121,7 +121,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     likeActive: Color(0xFFDC2626), // red-600
     igniteActive: Color(0xFFEA580C), // orange-600
     warning: Color(0xFFB45309), // amber-700
-    error: Color(0xFFDC2626), // red-600
+    error: Color(0xFFEF4444), // red-500
     rankNameColors: {
       // Same ladder as dark, stepped down for contrast on gray-100 cards.
       'SysOp': Color(0xFF7E22CE), // purple-700
@@ -425,14 +425,14 @@ ThemeData buildEnclavdTheme({bool light = false}) {
             onPrimary: Color(0xFFFFFFFF), // white
             secondary: Color(0xFF1D4ED8), // blue-700
             surface: Color(0xFFF3F4F6), // gray-100 (cards)
-            error: Color(0xFFDC2626), // red-600
+            error: Color(0xFFEF4444), // red-500
           )
         : const ColorScheme.dark(
             primary: Color(0xFF3B82F6), // blue-500
             onPrimary: Color(0xFF111827), // gray-900
             secondary: Color(0xFF60A5FA), // blue-400
             surface: Color(0xFF111827), // gray-900
-            error: Color(0xFFF87171), // red-400
+            error: Color(0xFFEF4444), // red-500
           ),
     extensions: [pal],
   );

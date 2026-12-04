@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../theme/enclavd_theme.dart';
@@ -11,11 +13,14 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required String title,
   String? message,
-  required Widget content,
+  Widget? content,
   String? confirmLabel,
   String? cancelLabel,
   bool confirmLoading = false,
   bool barrierDismissible = true,
+  AppButtonVariant confirmVariant = AppButtonVariant.primary,
+  bool spreadActions = false,
+  ValueListenable<bool>? confirmEnabled,
   required FutureOr<bool> Function(BuildContext context) onConfirm,
 }) {
   return showDialog<T>(
@@ -29,6 +34,9 @@ Future<T?> showAppDialog<T>({
       confirmLabel: confirmLabel,
       cancelLabel: cancelLabel,
       confirmLoading: confirmLoading,
+      confirmVariant: confirmVariant,
+      spreadActions: spreadActions,
+      confirmEnabled: confirmEnabled,
       onConfirm: onConfirm,
     ),
   );
@@ -44,15 +52,21 @@ class _AppDialogHost<T> extends StatefulWidget {
     required this.confirmLabel,
     required this.cancelLabel,
     required this.confirmLoading,
+    required this.confirmVariant,
+    required this.spreadActions,
+    required this.confirmEnabled,
     required this.onConfirm,
   });
 
   final String title;
   final String? message;
-  final Widget content;
+  final Widget? content;
   final String? confirmLabel;
   final String? cancelLabel;
   final bool confirmLoading;
+  final AppButtonVariant confirmVariant;
+  final bool spreadActions;
+  final ValueListenable<bool>? confirmEnabled;
   final BoolCallback onConfirm;
 
   @override
@@ -107,27 +121,42 @@ class _AppDialogHostState<T> extends State<_AppDialogHost<T>> {
                 ),
               ),
             ],
-            const SizedBox(height: 14),
-            widget.content,
+            if (widget.content != null) ...[
+              const SizedBox(height: 14),
+              widget.content!,
+            ],
             const SizedBox(height: 16),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisAlignment: widget.spreadActions
+                  ? MainAxisAlignment.spaceBetween
+                  : MainAxisAlignment.end,
               children: [
                 AppButton(
                   label: widget.cancelLabel ?? 'Cancel',
                   variant: AppButtonVariant.ghost,
                   size: AppButtonSize.small,
-                  onPressed: _busy
-                      ? null
-                      : () => Navigator.of(context).pop(),
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
                 ),
-                const SizedBox(width: 8),
-                AppButton(
-                  label: widget.confirmLabel ?? 'Save',
-                  size: AppButtonSize.small,
-                  loading: _busy || widget.confirmLoading,
-                  onPressed: _confirm,
-                ),
+                if (!widget.spreadActions) const SizedBox(width: 8),
+                if (widget.confirmEnabled == null)
+                  AppButton(
+                    label: widget.confirmLabel ?? 'Save',
+                    variant: widget.confirmVariant,
+                    size: AppButtonSize.small,
+                    loading: _busy || widget.confirmLoading,
+                    onPressed: _confirm,
+                  )
+                else
+                  ValueListenableBuilder<bool>(
+                    valueListenable: widget.confirmEnabled!,
+                    builder: (context, enabled, _) => AppButton(
+                      label: widget.confirmLabel ?? 'Save',
+                      variant: widget.confirmVariant,
+                      size: AppButtonSize.small,
+                      loading: _busy || widget.confirmLoading,
+                      onPressed: enabled ? _confirm : null,
+                    ),
+                  ),
               ],
             ),
           ],

@@ -17,6 +17,7 @@ import '../theme/enclavd_theme.dart';
 import '../utils/content_spans.dart'; // postContentSpans + commentContentSpans
 import '../utils/db_time.dart';
 import '../utils/submit_lock.dart';
+import '../widgets/content_actions_sheet.dart';
 import '../widgets/enclavd_avatar.dart';
 import '../widgets/comment_actions.dart';
 import '../widgets/comment_editor_sheet.dart';
@@ -675,6 +676,7 @@ class _ForumPostCard extends StatefulWidget {
 
 class _ForumPostCardState extends State<_ForumPostCard>
     with IgniteFlamePlayer<_ForumPostCard> {
+  bool _hiddenByBlock = false;
   late int _likeCount;
   late bool _liked;
   late int _igniteCount;
@@ -824,12 +826,21 @@ class _ForumPostCardState extends State<_ForumPostCard>
     }
   }
 
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _openPostActions(LongPressStartDetails details) async {
+    final services = AppServices.current;
     final action = await showPostActions(
       context,
       post: post,
       canEdit: post.isOwner && widget.onEditPost != null,
       canDelete: post.isOwner && widget.onDeletePost != null,
+      canReport: !post.isOwner,
+      canBlock: !post.isOwner,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -837,11 +848,58 @@ class _ForumPostCardState extends State<_ForumPostCard>
         widget.onEditPost?.call(post);
       case PostAction.delete:
         widget.onDeletePost?.call(post);
+      case PostAction.report:
+        final reports = services?.reports;
+        if (reports == null) {
+          _toast('Reporting is unavailable right now.');
+          return;
+        }
+        final sent = await showReportContentSheet(
+          context,
+          reports: reports,
+          contentType: 'post',
+          contentId: post.id,
+          reportedUserId: post.authorId,
+          snippet: post.content,
+        );
+        if (sent && mounted) _toast('Report submitted. Thank you.');
+      case PostAction.block:
+      case PostAction.unblock:
+        final blocks = services?.blocks;
+        if (blocks == null) {
+          _toast('Blocking is unavailable right now.');
+          return;
+        }
+        final blocking = action == PostAction.block;
+        final confirmed = await confirmBlockUser(
+          context,
+          username: post.username,
+          unblock: !blocking,
+        );
+        if (!confirmed || !mounted) return;
+        try {
+          if (blocking) {
+            await blocks.block(post.authorId);
+          } else {
+            await blocks.unblock(post.authorId);
+          }
+          if (!mounted) return;
+          if (blocking) {
+            setState(() => _hiddenByBlock = true);
+            _toast('Blocked @${post.username}.');
+          } else {
+            _toast('Unblocked @${post.username}.');
+          }
+        } catch (_) {
+          if (!mounted) return;
+          _toast('Could not update the block. Please try again.');
+        }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_hiddenByBlock) return const SizedBox.shrink();
     return Stack(
       clipBehavior: Clip.none,
       children: [

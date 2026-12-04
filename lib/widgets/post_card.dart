@@ -24,6 +24,7 @@ import '../theme/enclavd_theme.dart';
 import '../utils/content_spans.dart';
 import '../utils/db_time.dart';
 import 'cached_image.dart';
+import 'content_actions_sheet.dart';
 import 'enclavd_avatar.dart';
 import 'enclavd_image.dart';
 import 'ignite_button.dart';
@@ -66,6 +67,7 @@ class PostCard extends StatefulWidget {
 }
 
 class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
+  bool _hiddenByBlock = false;
   late int _likeCount;
   late bool _liked;
   late int _commentCount;
@@ -487,11 +489,14 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
 
   Future<void> _openPostActions() async {
     final post = widget.post;
+    final services = AppServices.current;
     final action = await showPostActions(
       context,
       post: post,
       canEdit: post.isOwner && widget.onEditPost != null,
       canDelete: post.isOwner && widget.onDeletePost != null,
+      canReport: !post.isOwner,
+      canBlock: !post.isOwner,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -499,6 +504,52 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
         widget.onEditPost?.call(post);
       case PostAction.delete:
         widget.onDeletePost?.call(post);
+      case PostAction.report:
+        final reports = services?.reports;
+        if (reports == null) {
+          _toast('Reporting is unavailable right now.');
+          return;
+        }
+        final sent = await showReportContentSheet(
+          context,
+          reports: reports,
+          contentType: 'post',
+          contentId: post.id,
+          reportedUserId: post.authorId,
+          snippet: post.content,
+        );
+        if (sent && mounted) _toast('Report submitted. Thank you.');
+      case PostAction.block:
+      case PostAction.unblock:
+        final blocks = services?.blocks;
+        if (blocks == null) {
+          _toast('Blocking is unavailable right now.');
+          return;
+        }
+        final blocking = action == PostAction.block;
+        final confirmed = await confirmBlockUser(
+          context,
+          username: post.username,
+          unblock: !blocking,
+        );
+        if (!confirmed || !mounted) return;
+        try {
+          if (blocking) {
+            await blocks.block(post.authorId);
+          } else {
+            await blocks.unblock(post.authorId);
+          }
+          if (!mounted) return;
+          if (blocking) {
+            setState(() => _hiddenByBlock = true);
+            _toast('Blocked @${post.username}.');
+          } else {
+            _toast('Unblocked @${post.username}.');
+          }
+        } catch (_) {
+          if (!mounted) return;
+          _toast('Could not update the block. Please try again.');
+        }
     }
   }
 
@@ -510,6 +561,7 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_hiddenByBlock) return const SizedBox.shrink();
     // One surface per post, the same chrome every reworked screen uses.
     // Long-press still opens the drawer; owners get a visible menu button so
     // edit/delete is discoverable without knowing the gesture.
