@@ -1,7 +1,7 @@
 name: enclavd
 description: "Enclavd - Personality Social Network"
 publish_to: "none"
-version: 2.4.6+246
+version: 2.4.7+247
 
 environment:
   sdk: ^3.6.0
