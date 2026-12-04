@@ -8,7 +8,7 @@ import '../utils/db_time.dart';
 
 /// What a long press on a post offers. Edit/delete only exist on your own
 /// posts; the sheet opens for anyone so the timestamps stay reachable.
-enum PostAction { edit, delete }
+enum PostAction { edit, delete, report, block, unblock }
 
 /// Opens the post drawer: the post's id and stamps on top, the actions
 /// below when there are any. Returns the chosen action, or null when the
@@ -18,6 +18,9 @@ Future<PostAction?> showPostActions(
   required Post post,
   bool canEdit = false,
   bool canDelete = false,
+  bool canReport = false,
+  bool canBlock = false,
+  bool isBlocked = false,
 }) {
   // Same tick the comment menu gives: the press landed, something is coming.
   HapticFeedback.mediumImpact();
@@ -28,6 +31,9 @@ Future<PostAction?> showPostActions(
       post: post,
       canEdit: canEdit,
       canDelete: canDelete,
+      canReport: canReport,
+      canBlock: canBlock,
+      isBlocked: isBlocked,
     ),
   );
 }
@@ -37,17 +43,23 @@ class _PostActionsSheet extends StatelessWidget {
     required this.post,
     required this.canEdit,
     required this.canDelete,
+    required this.canReport,
+    required this.canBlock,
+    required this.isBlocked,
   });
 
   final Post post;
   final bool canEdit;
   final bool canDelete;
+  final bool canReport;
+  final bool canBlock;
+  final bool isBlocked;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.enclavd;
     final edited = post.editedAt;
-    final hasActions = canEdit || canDelete;
+    final hasActions = canEdit || canDelete || canReport || canBlock;
     return Container(
       decoration: BoxDecoration(
         color: palette.card,
@@ -88,7 +100,8 @@ class _PostActionsSheet extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     'Posted ${absoluteTime(post.createdAt)}',
-                    style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                    style:
+                        TextStyle(fontSize: 12, color: palette.textSecondary),
                   ),
                   if (edited != null && edited.isNotEmpty) ...[
                     const SizedBox(height: 2),
@@ -116,6 +129,22 @@ class _PostActionsSheet extends StatelessWidget {
                 label: 'Delete post',
                 color: palette.likeActive,
                 onTap: () => Navigator.of(context).pop(PostAction.delete),
+              ),
+            if (canReport)
+              _Action(
+                icon: FontAwesomeIcons.flag,
+                label: 'Report post',
+                color: palette.textPrimary,
+                onTap: () => Navigator.of(context).pop(PostAction.report),
+              ),
+            if (canBlock)
+              _Action(
+                icon: FontAwesomeIcons.ban,
+                label: isBlocked ? 'Unblock account' : 'Block account',
+                color: isBlocked ? palette.link : palette.error,
+                onTap: () => Navigator.of(context).pop(
+                  isBlocked ? PostAction.unblock : PostAction.block,
+                ),
               ),
             const SizedBox(height: 8),
           ],

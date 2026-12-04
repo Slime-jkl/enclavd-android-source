@@ -12,6 +12,7 @@ import '../utils/content_spans.dart';
 import '../utils/db_time.dart';
 import 'comment_actions.dart';
 import 'comment_owner_menu.dart';
+import 'content_actions_sheet.dart';
 import 'comment_quote_card.dart';
 import 'emoji_picker_sheet.dart';
 import 'enclavd_avatar.dart';
@@ -509,6 +510,7 @@ class CommentRow extends StatefulWidget {
 }
 
 class _CommentRowState extends State<CommentRow> {
+  bool _hiddenByBlock = false;
   // Owned here so they get disposed; commentContentSpans hands them over.
   final List<TapGestureRecognizer> _recognizers = [];
   List<InlineSpan>? _cachedSpans;
@@ -612,8 +614,60 @@ class _CommentRowState extends State<CommentRow> {
     }
   }
 
+  Future<void> _openCommentActions() async {
+    final services = AppServices.current;
+    final action = await showContentActions(
+      context,
+      title: '@${comment.username}',
+      subtitle: 'Comment #${comment.id}',
+      canReport: true,
+      canBlock: true,
+    );
+    if (!mounted || action == null) return;
+    if (action == ContentAction.report) {
+      final reports = services?.reports;
+      if (reports == null) return;
+      final sent = await showReportContentSheet(
+        context,
+        reports: reports,
+        contentType: 'comment',
+        contentId: comment.id,
+        reportedUserId: comment.userId,
+        snippet: comment.content,
+      );
+      if (sent && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(
+            content: Text('Report submitted. Thank you.'),
+          ));
+      }
+    } else if (action == ContentAction.block) {
+      final blocks = services?.blocks;
+      if (blocks == null) return;
+      final confirmed = await confirmBlockUser(
+        context,
+        username: comment.username,
+      );
+      if (!confirmed || !mounted) return;
+      try {
+        await blocks.block(comment.userId);
+        if (!mounted) return;
+        setState(() => _hiddenByBlock = true);
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(
+            content: Text('Could not block this account. Please try again.'),
+          ));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_hiddenByBlock) return const SizedBox.shrink();
     final blocked = comment.isBlocked;
     final nameColor = blocked
         ? context.enclavd.rankName('Blocked')
@@ -627,7 +681,7 @@ class _CommentRowState extends State<CommentRow> {
                 apiBaseUrl: widget.apiBaseUrl,
                 onDelete: () => widget.onDelete(comment),
               )
-          : null,
+          : _openCommentActions,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(

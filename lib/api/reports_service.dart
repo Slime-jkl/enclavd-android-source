@@ -147,9 +147,8 @@ class ReportDetail {
         status: json['submission_status'] as String? ?? 'Open',
         date: json['submission_date'] as String? ?? '',
         solvedDate: json['submission_solved_date'] as String?,
-        owner: owner is Map<String, dynamic>
-            ? TicketOwner.fromJson(owner)
-            : null,
+        owner:
+            owner is Map<String, dynamic> ? TicketOwner.fromJson(owner) : null,
         events: events is List
             ? events
                 .whereType<Map<String, dynamic>>()
@@ -175,8 +174,8 @@ class ReportsService {
   ];
 
   Future<ReportPage> list({int page = 1}) async {
-    final json = await _api
-        .getJson('/api/v1/reports', query: {'page': '$page'});
+    final json =
+        await _api.getJson('/api/v1/reports', query: {'page': '$page'});
     final raw = json['reports'];
     if (raw is! List) {
       throw const ApiException('Invalid reports response');
@@ -190,9 +189,8 @@ class ReportsService {
       total: (json['total'] as num?)?.toInt() ?? 0,
       page: (json['page'] as num?)?.toInt() ?? 1,
       totalPages: (json['total_pages'] as num?)?.toInt() ?? 1,
-      allowedTypes: types is List
-          ? types.whereType<String>().toList()
-          : fallbackTypes,
+      allowedTypes:
+          types is List ? types.whereType<String>().toList() : fallbackTypes,
     );
   }
 
@@ -201,11 +199,21 @@ class ReportsService {
   Future<ReportTicket> create({
     required String type,
     required String content,
+    String? reportedContentType,
+    int? reportedContentId,
+    int? reportedUserId,
+    String? reportedContentSnippet,
   }) async {
     final json = await _api.postJson('/api/v1/reports', {
       'action': 'create',
       'submission_type': type,
       'submission_content': content,
+      if (reportedContentType != null)
+        'reported_content_type': reportedContentType,
+      if (reportedContentId != null) 'reported_content_id': reportedContentId,
+      if (reportedUserId != null) 'reported_user_id': reportedUserId,
+      if (reportedContentSnippet != null && reportedContentSnippet.isNotEmpty)
+        'reported_content_snippet': reportedContentSnippet,
     });
     final raw = json['report'];
     if (raw is! Map<String, dynamic>) {
@@ -216,8 +224,7 @@ class ReportsService {
 
   /// The ticket + its activity timeline (own tickets only).
   Future<ReportDetail> fetchDetail(int id) async {
-    final json =
-        await _api.getJson('/api/v1/reports', query: {'id': '$id'});
+    final json = await _api.getJson('/api/v1/reports', query: {'id': '$id'});
     final ticket = json['ticket'];
     if (ticket is! Map<String, dynamic>) {
       throw const ApiException('Invalid report response');
@@ -240,7 +247,7 @@ class ReportsService {
 
   /// Closes the ticket (solved fields + a status log row server-side).
   Future<void> markSolved(int ticketId) async {
-    await _api
-        .postJson('/api/v1/reports', {'action': 'mark_solved', 'ticket_id': ticketId});
+    await _api.postJson(
+        '/api/v1/reports', {'action': 'mark_solved', 'ticket_id': ticketId});
   }
 }

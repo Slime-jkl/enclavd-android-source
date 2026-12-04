@@ -352,6 +352,17 @@ class AuthService {
 
   /// POST /api/v1/auth {action:'logout'}; JSON body + X-CSRF-Token header
   /// (a form body 400s).
+  /// Permanently deletes the signed-in account (server re-checks the
+  /// password). Clears the local session on success; errors propagate.
+  Future<void> deleteAccount(String password) async {
+    await _api.postJson('/api/v1/account', {
+      'action': 'delete',
+      'password': password,
+    });
+    await _api.clearSession();
+    onSignedOut?.call();
+  }
+
   Future<void> logout() async {
     try {
       await _api.postJson('/api/v1/auth', {'action': 'logout'});

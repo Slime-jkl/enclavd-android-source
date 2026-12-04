@@ -103,7 +103,7 @@ class _AppButtonState extends State<AppButton> {
         foreground = palette.textSecondary;
       case AppButtonVariant.danger:
         background = palette.error;
-        foreground = Colors.white;
+        foreground = const Color(0xFF111827); // gray-900 on Tailwind red-500
     }
 
     if (!_enabled) {

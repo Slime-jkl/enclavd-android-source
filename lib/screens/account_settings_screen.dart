@@ -9,11 +9,16 @@ import '../api/api_client.dart';
 import '../api/profile_service.dart';
 import '../config/app_config.dart';
 import '../main.dart';
+import 'blocked_accounts_screen.dart';
+import 'login_screen.dart';
 import '../theme/enclavd_theme.dart';
 import '../widgets/error_view.dart';
 import '../utils/user_facing_errors.dart';
 import '../widgets/enclavd_avatar.dart';
 import '../widgets/field_icon.dart';
+import '../widgets/ui/app_button.dart';
+import '../widgets/ui/app_dialog.dart';
+import '../widgets/ui/app_surface.dart';
 import '../services/analytics_service.dart';
 
 class AccountSettingsScreen extends StatefulWidget {
@@ -59,6 +64,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   AccountSettings? _account;
   bool _loading = true;
   bool _saving = false;
+  bool _deleting = false;
   String? _error;
 
   String _gender = 'NONE';
@@ -473,6 +479,106 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     }
   }
 
+  Future<void> _deleteAccount() async {
+    final auth = _services?.auth;
+    if (auth == null || _deleting) return;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final password = TextEditingController();
+    final confirmation = TextEditingController();
+    final ready = ValueNotifier<bool>(false);
+    var obscure = true;
+    var confirmed = false;
+
+    await showAppDialog<void>(
+      context: context,
+      title: 'Delete account',
+      message: 'This permanently deletes your account, profile and personal '
+          'data. Your posts and comments are kept without your name. This '
+          'cannot be undone.',
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Delete forever',
+      confirmVariant: AppButtonVariant.danger,
+      spreadActions: true,
+      confirmEnabled: ready,
+      content: StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: password,
+                obscureText: obscure,
+                onChanged: (_) {
+                  ready.value = password.text.isNotEmpty &&
+                      confirmation.text.trim() == 'DELETE';
+                  setDialogState(() {});
+                },
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  suffixIcon: IconButton(
+                    icon: FaIcon(
+                      obscure
+                          ? FontAwesomeIcons.solidEye
+                          : FontAwesomeIcons.solidEyeSlash,
+                      size: 15,
+                    ),
+                    onPressed: () => setDialogState(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: confirmation,
+                textCapitalization: TextCapitalization.characters,
+                onChanged: (_) {
+                  ready.value = password.text.isNotEmpty &&
+                      confirmation.text.trim() == 'DELETE';
+                  setDialogState(() {});
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Type DELETE to confirm',
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+      onConfirm: (_) {
+        confirmed = true;
+        return true;
+      },
+    );
+    ready.dispose();
+
+    final passwordText = password.text;
+    password.dispose();
+    confirmation.dispose();
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    try {
+      await auth.deleteAccount(passwordText);
+      if (!mounted) return;
+      navigator.pushNamedAndRemoveUntil(LoginScreen.routeName, (_) => false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Could not delete your account. Please try again.'),
+        ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -738,20 +844,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           ),
         ),
         const SizedBox(height: 20),
-        FilledButton.icon(
+        AppButton(
+          label: 'Save Changes',
+          icon: FontAwesomeIcons.floppyDisk,
+          expand: true,
+          loading: _saving,
           onPressed: _saving ? null : _save,
-          icon: _saving
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white))
-              : const FaIcon(FontAwesomeIcons.floppyDisk, size: 14),
-          label: const Text('Save Changes'),
-          style: FilledButton.styleFrom(
-            backgroundColor: context.enclavd.primaryButton,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
         ),
         const SizedBox(height: 24),
         Container(
@@ -779,14 +877,96 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                   ],
                 ),
               ),
-              FilledButton.icon(
+              AppButton(
+                label: 'Change Password',
+                icon: FontAwesomeIcons.key,
+                size: AppButtonSize.small,
                 onPressed: _changePassword,
-                icon: const FaIcon(FontAwesomeIcons.key, size: 13),
-                label: const Text('Change Password'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: context.enclavd.primaryButton,
-                  visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        AppSurface(
+          radius: 14,
+          padding: const EdgeInsets.all(16),
+          color: context.enclavd.cardSecondary,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Blocked accounts',
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Manage the members you have blocked.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.enclavd.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: 12),
+              AppButton(
+                label: 'Manage',
+                size: AppButtonSize.small,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const BlockedAccountsScreen(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: context.enclavd.cardSecondary,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: context.enclavd.error),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  FaIcon(
+                    FontAwesomeIcons.triangleExclamation,
+                    size: 14,
+                    color: context.enclavd.error,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Danger zone',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Permanently delete your account and personal data. This '
+                'cannot be undone.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: context.enclavd.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              AppButton(
+                label: 'Delete account',
+                variant: AppButtonVariant.danger,
+                icon: FontAwesomeIcons.solidTrashCan,
+                loading: _deleting,
+                onPressed: _deleting ? null : _deleteAccount,
               ),
             ],
           ),

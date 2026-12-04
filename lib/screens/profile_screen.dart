@@ -27,6 +27,7 @@ import '../widgets/ui/app_segmented_tabs.dart';
 import '../widgets/ui/app_sheet.dart';
 import '../widgets/ui/app_surface.dart';
 import '../widgets/error_view.dart';
+import '../widgets/content_actions_sheet.dart';
 import '../widgets/invitation_info.dart';
 import '../widgets/personality_chip.dart';
 import '../widgets/personality_widgets.dart';
@@ -445,9 +446,78 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (mounted) _loadProfile();
   }
 
+  Future<void> _reportProfile() async {
+    final profile = _profile;
+    if (profile == null) return;
+    final sent = await showReportContentSheet(
+      context,
+      reports: _services.reports,
+      contentType: 'profile',
+      reportedUserId: profile.id,
+      snippet: profile.username,
+      title: 'Report @${profile.username}',
+    );
+    if (sent && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Report submitted. Thank you.'),
+        ));
+    }
+  }
+
+  Future<void> _toggleBlock() async {
+    final profile = _profile;
+    if (profile == null) return;
+    final blocking = !profile.isViewerBlocked;
+    final confirmed = await confirmBlockUser(
+      context,
+      username: profile.username,
+      unblock: !blocking,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      if (blocking) {
+        await _services.blocks.block(profile.id);
+      } else {
+        await _services.blocks.unblock(profile.id);
+      }
+      if (!mounted) return;
+      setState(() {
+        _profile = profile.copyWith(isViewerBlocked: blocking);
+        if (blocking) _posts.clear();
+      });
+      if (!blocking) {
+        setState(() => _postsLoading = true);
+        _loadFirstPosts();
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(
+            blocking
+                ? 'Blocked @${profile.username}.'
+                : 'Unblocked @${profile.username}.',
+          ),
+        ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Could not update the block. Please try again.'),
+        ));
+    }
+  }
+
   Future<void> _openConversation() async {
     final profile = _profile;
-    if (profile == null || profile.isOwn || profile.isBlocked) return;
+    if (profile == null ||
+        profile.isOwn ||
+        profile.isBlocked ||
+        profile.isViewerBlocked) {
+      return;
+    }
     setState(() => _messageBusy = true);
     try {
       final me = await _services.auth.me();
@@ -623,6 +693,8 @@ class _ProfileScreenState extends State<ProfileScreen>
             onFollowingTap: () => _openFollowList(FollowListKind.following),
             onEditBio: _editBio,
             onTagsTap: _openTags,
+            onReport: _reportProfile,
+            onBlock: _toggleBlock,
           );
         }
         if (index == 1) {
@@ -871,6 +943,8 @@ class _ProfileHeader extends StatelessWidget {
     required this.onFollowingTap,
     required this.onEditBio,
     required this.onTagsTap,
+    required this.onReport,
+    required this.onBlock,
   });
 
   final Profile profile;
@@ -884,6 +958,24 @@ class _ProfileHeader extends StatelessWidget {
   final VoidCallback onFollowingTap;
   final VoidCallback onEditBio;
   final VoidCallback onTagsTap;
+  final VoidCallback onReport;
+  final VoidCallback onBlock;
+
+  Future<void> _openMenu(BuildContext context) async {
+    final action = await showContentActions(
+      context,
+      title: '@${profile.username}',
+      canReport: true,
+      canBlock: true,
+      isBlocked: profile.isViewerBlocked,
+    );
+    if (action == ContentAction.report) {
+      onReport();
+    } else if (action == ContentAction.block ||
+        action == ContentAction.unblock) {
+      onBlock();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -897,6 +989,40 @@ class _ProfileHeader extends StatelessWidget {
       children: [
         if (profile.isBlocked) ...[
           _BlockedBanner(profile: profile),
+          const SizedBox(height: 10),
+        ],
+        if (profile.isViewerBlocked) ...[
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+            decoration: BoxDecoration(
+              color: context.enclavd.card,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: context.enclavd.border),
+            ),
+            child: Row(
+              children: [
+                FaIcon(
+                  FontAwesomeIcons.ban,
+                  size: 13,
+                  color: context.enclavd.textSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'You blocked @${profile.username}. Their posts and comments are hidden.',
+                    style: TextStyle(
+                      color: context.enclavd.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onBlock,
+                  child: const Text('Unblock'),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 10),
         ],
         Container(
@@ -994,6 +1120,21 @@ class _ProfileHeader extends StatelessWidget {
                                 ),
                               ),
                             ],
+                            if (!profile.isOwn) ...[
+                              const Spacer(),
+                              InkWell(
+                                onTap: () => _openMenu(context),
+                                borderRadius: BorderRadius.circular(20),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: FaIcon(
+                                    FontAwesomeIcons.ellipsisVertical,
+                                    size: 16,
+                                    color: context.enclavd.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         if (profile.fullName.isNotEmpty) ...[
@@ -1086,7 +1227,7 @@ class _ProfileHeader extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (!profile.isOwn) ...[
+                        if (!profile.isOwn && !profile.isViewerBlocked) ...[
                           const SizedBox(height: 12),
                           // Follow + Message stay on one line: scale the pair
                           // down rather than stacking or clipping.

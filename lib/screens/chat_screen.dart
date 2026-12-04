@@ -19,6 +19,7 @@ import '../widgets/ui/app_button.dart';
 import '../widgets/ui/app_empty_state.dart';
 import '../widgets/ui/app_loading.dart';
 import '../widgets/ui/app_motion.dart';
+import '../widgets/content_actions_sheet.dart';
 import '../widgets/ui/app_sheet.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
@@ -678,6 +679,22 @@ class _ChatScreenState extends State<ChatScreen> {
         await _deleteMessage(message, 'me');
       case 'delete-everyone':
         await _deleteMessage(message, 'everyone');
+      case 'report':
+        final reports = AppServices.current?.reports;
+        if (reports == null) {
+          _toast('Reporting is unavailable right now.');
+          return;
+        }
+        final sent = await showReportContentSheet(
+          context,
+          reports: reports,
+          contentType: 'message',
+          contentId: message.id,
+          reportedUserId: message.senderId,
+          snippet: _MessageContent.parse(message.message).body,
+          title: 'Report message',
+        );
+        if (sent && mounted) _toast('Report submitted. Thank you.');
     }
   }
 
@@ -1447,6 +1464,12 @@ class _MessageActionSheet extends StatelessWidget {
           label: 'Copy text',
           onTap: () => Navigator.of(context).pop('copy'),
         ),
+        if (!isMine)
+          _SheetAction(
+            icon: FontAwesomeIcons.flag,
+            label: 'Report message',
+            onTap: () => Navigator.of(context).pop('report'),
+          ),
         if (isMine && canDeleteEveryone)
           _SheetAction(
             icon: FontAwesomeIcons.solidTrashCan,

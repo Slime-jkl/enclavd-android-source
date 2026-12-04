@@ -34,6 +34,7 @@ class Profile {
     required this.isFollowing,
     required this.isFollowingYou,
     required this.isOwn,
+    this.isViewerBlocked = false,
     this.hasInviteInfo = false,
     this.invitedById = 0,
     this.invitedByUsername = '',
@@ -71,6 +72,10 @@ class Profile {
   final bool isFollowing;
   final bool isFollowingYou;
   final bool isOwn;
+
+  /// True when the signed-in member has blocked this account (live/global
+  /// block, separate from the server-side ban in [isBlocked]).
+  final bool isViewerBlocked;
 
   /// The invitation block is only rendered when the server sent it - an
   /// app update can ship before the endpoint does.
@@ -112,8 +117,18 @@ class Profile {
     final parsed = DateTime.tryParse(raw);
     if (parsed == null) return '';
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December',
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     return '${months[parsed.month - 1]} ${parsed.year}';
   }
@@ -124,6 +139,7 @@ class Profile {
   Profile copyWith({
     String? bio,
     bool? isFollowing,
+    bool? isViewerBlocked,
     int? followerCount,
     int? followingCount,
     List<FollowedTag>? followedTags,
@@ -150,6 +166,7 @@ class Profile {
         isFollowing: isFollowing ?? this.isFollowing,
         isFollowingYou: isFollowingYou,
         isOwn: isOwn,
+        isViewerBlocked: isViewerBlocked ?? this.isViewerBlocked,
         hasInviteInfo: hasInviteInfo,
         invitedById: invitedById,
         invitedByUsername: invitedByUsername,
@@ -192,6 +209,7 @@ class Profile {
         isFollowing: json['is_following'] as bool? ?? false,
         isFollowingYou: json['is_following_you'] as bool? ?? false,
         isOwn: json['is_own'] as bool? ?? false,
+        isViewerBlocked: json['is_viewer_blocked'] as bool? ?? false,
         hasInviteInfo: json.containsKey('invited_by'),
         invitedById: (json['invited_by'] as num?)?.toInt() ?? 0,
         invitedByUsername: json['invited_by_username'] as String? ?? '',
@@ -444,8 +462,7 @@ class FollowListItem {
         isOwn: isOwn,
       );
 
-  factory FollowListItem.fromJson(Map<String, dynamic> json) =>
-      FollowListItem(
+  factory FollowListItem.fromJson(Map<String, dynamic> json) => FollowListItem(
         id: (json['id'] as num?)?.toInt() ?? 0,
         username: json['username'] as String? ?? '',
         fullName: json['full_name'] as String? ?? '',
@@ -557,8 +574,8 @@ class ProfileService {
   /// Resolves a username to its profile (comment @mention taps; 404 when
   /// the name doesn't exist).
   Future<Profile> fetchProfileByUsername(String username) async {
-    final json = await _api
-        .getJson('/api/v1/profile', query: {'username': username});
+    final json =
+        await _api.getJson('/api/v1/profile', query: {'username': username});
     return _profileFrom(json);
   }
 
@@ -670,8 +687,8 @@ class ProfileService {
 
   /// Hashtag search for the profile's tags sheet.
   Future<List<TagSearchResult>> searchTags(String query) async {
-    final json = await _api.getJson('/api/v1/profile',
-        query: {'tag_search': query});
+    final json =
+        await _api.getJson('/api/v1/profile', query: {'tag_search': query});
     final raw = json['tags'] as List<dynamic>? ?? const [];
     return [
       for (final t in raw)

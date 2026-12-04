@@ -10,6 +10,7 @@ import 'package:workmanager/workmanager.dart';
 import 'api/activity_service.dart';
 import 'api/api_client.dart';
 import 'api/articles_service.dart';
+import 'api/blocks_service.dart';
 import 'api/auth_service.dart';
 import 'api/diary_service.dart';
 import 'api/domains_service.dart';
@@ -174,6 +175,7 @@ class AppServices {
     this.results,
     this.invitations,
     this.reports,
+    this.blocks,
     this.personalityTest,
     this.personality,
     this.siteConfig,
@@ -200,6 +202,7 @@ class AppServices {
   final ResultsService results;
   final InvitationsService invitations;
   final ReportsService reports;
+  final BlocksService blocks;
   final PersonalityTestService personalityTest;
   final PersonalityService personality;
   final SiteConfigService siteConfig;
@@ -279,6 +282,7 @@ class AppServices {
       ResultsService(api),
       InvitationsService(api),
       ReportsService(api),
+      BlocksService(api),
       PersonalityTestService(api),
       PersonalityService(api),
       SiteConfigService(api),
