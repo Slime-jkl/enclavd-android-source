@@ -44,6 +44,9 @@ class MessagesScreen extends StatefulWidget {
   State<MessagesScreen> createState() => _MessagesScreenState();
 }
 
+/// Width at which the inbox becomes a list + thread master-detail.
+const double _twoPaneWidth = 1000;
+
 class _MessagesScreenState extends State<MessagesScreen> {
   MessagesService? _messages;
   RealtimeService? _realtime;
@@ -56,6 +59,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _loading = true;
   bool _loadedOnce = false;
   String? _error;
+  // Desktop master-detail: the conversation shown in the right pane.
+  int? _selectedConversationId;
   Timer? _pollTimer;
   StreamSubscription<RealtimeEvent>? _realtimeSub;
 
@@ -223,6 +228,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     final messages = _messages;
     final realtime = _realtime;
     if (myUserId == null || messages == null || realtime == null) return;
+    if (MediaQuery.sizeOf(context).width >= _twoPaneWidth) {
+      setState(() => _selectedConversationId = conversation.id);
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ChatScreen(
@@ -268,18 +277,93 @@ class _MessagesScreenState extends State<MessagesScreen> {
       body: SafeArea(
         // Gesture-nav phones draw under the system bar; keep the last row reachable.
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= _twoPaneWidth;
+            final list = Column(
               children: [
                 if (_conversations.isNotEmpty && _loadedOnce)
                   _buildSearchField(),
                 Expanded(child: _buildBody()),
               ],
+            );
+            if (!wide) {
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: list,
+                ),
+              );
+            }
+            return Row(
+              children: [
+                SizedBox(width: 340, child: list),
+                VerticalDivider(width: 1, color: palette.divider),
+                Expanded(child: _buildChatPane()),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChatPane() {
+    final palette = context.enclavd;
+    final id = _selectedConversationId;
+    Conversation? conversation;
+    if (id != null) {
+      for (final c in _conversations) {
+        if (c.id == id) {
+          conversation = c;
+          break;
+        }
+      }
+    }
+    final myUserId = _myUserId;
+    final messages = _messages;
+    final realtime = _realtime;
+    if (conversation == null ||
+        myUserId == null ||
+        messages == null ||
+        realtime == null) {
+      return _buildChatPlaceholder(palette);
+    }
+    return ChatScreen(
+      key: ValueKey('chat-pane-${conversation.id}'),
+      conversationId: conversation.id,
+      myUserId: myUserId,
+      messages: messages,
+      realtime: realtime,
+      participantId: conversation.participantId,
+      participantName: conversation.participantName,
+      participantAvatar: conversation.participantAvatar,
+      participantRank: conversation.participantRank,
+      participantIsOnline: conversation.isOnline,
+      embedded: true,
+    );
+  }
+
+  Widget _buildChatPlaceholder(EnclavdPalette palette) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FaIcon(
+            FontAwesomeIcons.comments,
+            size: 26,
+            color: palette.textSecondary.withValues(alpha: 0.5),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Pick a conversation',
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ),
+        ],
       ),
     );
   }

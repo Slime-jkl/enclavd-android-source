@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -2016,6 +2017,10 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
   bool _playing = false;
   WebViewController? _controller;
 
+  /// Windows has no webview_flutter implementation; the player there is an
+  /// Edge WebView2 instance from flutter_inappwebview instead.
+  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+
   WebViewController _ensureController() {
     final existing = _controller;
     if (existing != null) return existing;
@@ -2044,6 +2049,37 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
     return controller;
   }
 
+  Widget _windowsPlayer() {
+    return InAppWebView(
+      initialUrlRequest: URLRequest(
+        url: WebUri(
+          'https://www.youtube-nocookie.com/embed/${widget.videoId}'
+          '?playsinline=1&rel=0&autoplay=1',
+        ),
+      ),
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: true,
+        mediaPlaybackRequiresUserGesture: false,
+        supportZoom: false,
+        disableContextMenu: true,
+        transparentBackground: false,
+      ),
+      shouldOverrideUrlLoading: (controller, action) async {
+        final uri = action.request.url;
+        if (uri == null) return NavigationActionPolicy.ALLOW;
+        final url = uri.toString();
+        if (url.contains('youtube-nocookie.com/embed/') ||
+            url.contains('youtube.com/embed/')) {
+          return NavigationActionPolicy.ALLOW;
+        }
+        if (url.contains('youtube.com') || url.contains('youtu.be')) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        return NavigationActionPolicy.CANCEL;
+      },
+    );
+  }
+
   NavigationDecision _onNavigationRequest(NavigationRequest request) {
     final url = request.url.toString();
     if (url.contains('youtube-nocookie.com/embed/') ||
@@ -2060,7 +2096,7 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
   }
 
   void _play() {
-    _ensureController();
+    if (!_isWindows) _ensureController();
     setState(() => _playing = true);
   }
 
@@ -2094,7 +2130,11 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
             fit: StackFit.expand,
             children: [
               // Player stays mounted when collapsed; the thumbnail covers it.
-              if (_controller != null) WebViewWidget(controller: _controller!),
+              if (_isWindows)
+                if (_playing)
+                  _windowsPlayer()
+                else if (_controller != null)
+                  WebViewWidget(controller: _controller!),
               if (!_playing)
                 // Resting state: thumbnail + scrim + red play button.
                 GestureDetector(

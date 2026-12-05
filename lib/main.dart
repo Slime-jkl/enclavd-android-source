@@ -55,9 +55,6 @@ import 'services/social_notifications.dart';
 import 'theme/enclavd_theme.dart';
 import 'widgets/cached_image.dart';
 
-// microdot off
-// import 'widgets/microdot_overlay.dart';
-
 /// Enclavd native app (Flutter). Only the Android APK is built by CI for
 /// now. [args] carries the UnifiedPush background flag: with
 /// `--unifiedpush-bg`, main() binds the push callbacks and does NOT build

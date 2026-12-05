@@ -6,15 +6,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
 import '../api/articles_service.dart';
-import '../api/messages_service.dart'; // parseDbTime (DB UTC wall-clock)
-import '../config/app_config.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/article_card.dart';
 import '../widgets/error_view.dart';
-import '../widgets/enclavd_avatar.dart';
-import '../widgets/enclavd_image.dart';
-import '../widgets/pinned_badge.dart';
 import '../widgets/shimmer.dart';
 import 'article_detail_screen.dart';
+
+/// Width at which the news grid gains its second / third column.
+const double _twoColumnWidth = 620;
+const double _threeColumnWidth = 1000;
 
 class ArticlesScreen extends StatefulWidget {
   const ArticlesScreen({
@@ -133,22 +133,37 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       color: context.enclavd.link,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          if (_pinned.isNotEmpty) ...[
-            const _SectionLabel('Pinned'),
-            for (final a in _pinned)
-              _ArticleCard(article: a, onTap: () => _open(a)),
-          ],
-          if (_articles.isNotEmpty) ...[
-            const _SectionLabel('Latest'),
-            for (final a in _articles)
-              _ArticleCard(article: a, onTap: () => _open(a)),
-          ],
-          const SizedBox(height: 16),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Same shape as the feed: one column on phones, two once there is
+          // room, three on a desktop window.
+          final columns = constraints.maxWidth >= _threeColumnWidth
+              ? 3
+              : (constraints.maxWidth >= _twoColumnWidth ? 2 : 1);
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              if (_pinned.isNotEmpty) ...[
+                const _SectionLabel('Pinned'),
+                _ArticleGrid(
+                  articles: _pinned,
+                  columns: columns,
+                  onOpen: _open,
+                ),
+              ],
+              if (_articles.isNotEmpty) ...[
+                const _SectionLabel('Latest'),
+                _ArticleGrid(
+                  articles: _articles,
+                  columns: columns,
+                  onOpen: _open,
+                ),
+              ],
+              const SizedBox(height: 16),
+            ],
+          );
+        },
       ),
     );
   }
@@ -176,118 +191,52 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _ArticleCard extends StatelessWidget {
-  const _ArticleCard({required this.article, required this.onTap});
+/// Lays the cards out in `columns` equal tracks; one column keeps the plain
+/// stacked list.
+class _ArticleGrid extends StatelessWidget {
+  const _ArticleGrid({
+    required this.articles,
+    required this.columns,
+    required this.onOpen,
+  });
 
-  final ArticleSummary article;
-  final VoidCallback onTap;
+  final List<ArticleSummary> articles;
+  final int columns;
+  final void Function(ArticleSummary) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final a = article;
-    final cover = a.coverUrl(AppConfig.apiBaseUrl);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      child: Material(
-        color: context.enclavd.card,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    if (columns <= 1) {
+      return Column(
+        children: [
+          for (final a in articles)
+            ArticleCard(article: a, onTap: () => onOpen(a)),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 12.0;
+        final width =
+            (constraints.maxWidth - 24 - gap * (columns - 1)) / columns;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Wrap(
+            spacing: gap,
             children: [
-              if (cover != null)
-                Stack(
-                  children: [
-                    // EnclavdImage must not get width: double.infinity
-                    // itself (cacheWidth math would .ceil() Infinity).
-                    SizedBox(
-                      width: double.infinity,
-                      height: 170,
-                      child: EnclavdImage(
-                        cover,
-                        fit: BoxFit.cover,
-                        errorAsset: 'assets/images/no-image.jpg',
-                      ),
-                    ),
-                    if (a.pinned)
-                      const Positioned(top: 10, left: 10, child: PinnedBadge()),
-                  ],
-                )
-              else if (a.pinned)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(14, 12, 14, 0),
-                  child: Align(
-                      alignment: Alignment.centerLeft, child: PinnedBadge()),
+              for (final a in articles)
+                SizedBox(
+                  width: width,
+                  child: ArticleCard(
+                    article: a,
+                    margin: const EdgeInsets.symmetric(vertical: 5),
+                    onTap: () => onOpen(a),
+                  ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      a.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: context.enclavd.textPrimary,
-                        height: 1.25,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        EnclavdAvatar(
-                          size: 18,
-                          url: a.avatarUrl(AppConfig.apiBaseUrl),
-                          rank: a.rank,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            a.authorUsername,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: context.enclavd.textSecondary),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text('-',
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: context.enclavd.textSecondary)),
-                        const SizedBox(width: 6),
-                        Text(_formatDate(a.publishedDate),
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: context.enclavd.textSecondary)),
-                        const SizedBox(width: 6),
-                        Text('-',
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: context.enclavd.textSecondary)),
-                        const SizedBox(width: 6),
-                        FaIcon(FontAwesomeIcons.eye,
-                            size: 11, color: context.enclavd.textSecondary),
-                        const SizedBox(width: 4),
-                        Text(_formatViews(a.views),
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: context.enclavd.textSecondary)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -331,34 +280,4 @@ class _ArticleCardSkeleton extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatDate(String dbUtc) {
-  final t = parseDbTime(dbUtc);
-  if (t == null) return '';
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${months[t.month - 1]} ${t.day}, ${t.year}';
-}
-
-String _formatViews(int n) {
-  final s = n.toString();
-  final buf = StringBuffer();
-  for (var i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
-    buf.write(s[i]);
-  }
-  return buf.toString();
 }

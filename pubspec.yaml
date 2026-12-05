@@ -26,6 +26,7 @@ dependencies:
   firebase_messaging: ^16.5.0
   unifiedpush: ^6.2.0
   lottie: ^3.5.1
+  flutter_inappwebview: ^6.1.5
 
 dev_dependencies:
   flutter_test:

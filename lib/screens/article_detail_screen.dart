@@ -1,4 +1,8 @@
+import 'dart:collection';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -11,12 +15,14 @@ import '../theme/enclavd_theme.dart';
 import '../widgets/error_view.dart';
 import '../utils/article_html.dart';
 import '../utils/web_font.dart';
+import '../widgets/article_card.dart';
 import '../widgets/enclavd_avatar.dart';
 import '../widgets/enclavd_image.dart';
 import '../widgets/personality_chip.dart';
 import '../widgets/pinned_badge.dart';
 import '../widgets/rank_badge.dart';
 import '../widgets/shimmer.dart';
+import '../widgets/ui/desktop_frame.dart';
 import 'profile_screen.dart';
 import '../services/analytics_service.dart';
 
@@ -145,26 +151,34 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     }
     final html = buildArticleHtml(
       contentHtml: article.content,
-      related: article.related,
       baseUrl: AppConfig.apiBaseUrl,
       fontCss: _fontCss,
     );
     // The whole page scrolls as one; the WebView is sized to its content.
-    return ListView(
-      padding: EdgeInsets.zero,
-      children: [
-        _ArticleHero(article: article),
-        _AuthorRow(
-          article: article,
-          liked: _liked,
-          likeCount: _likeCount,
-          onLike: _toggleLike,
-        ),
-        if (article.tags.isNotEmpty) _TagChips(tags: article.tags),
-        Divider(height: 1, color: context.enclavd.divider),
-        _buildBodyView(html),
-        const SizedBox(height: 28),
-      ],
+    // Desktop caps the column the way the site's article page does.
+    return DesktopFrame(
+      maxWidth: 900,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          _ArticleHero(article: article),
+          _AuthorRow(
+            article: article,
+            liked: _liked,
+            likeCount: _likeCount,
+            onLike: _toggleLike,
+          ),
+          if (article.tags.isNotEmpty) _TagChips(tags: article.tags),
+          Divider(height: 1, color: context.enclavd.divider),
+          _buildBodyView(html),
+          if (article.related.isNotEmpty)
+            _RelatedArticles(
+              articles: article.related,
+              onOpen: (a) => _openRelatedBySlug(a.slug),
+            ),
+          const SizedBox(height: 28),
+        ],
+      ),
     );
   }
 
@@ -173,12 +187,58 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
     if (bodyBuilder != null) {
       return bodyBuilder(html, AppConfig.apiBaseUrl);
     }
+    Future<bool> onExternalLink(Uri uri) =>
+        launchUrl(uri, mode: LaunchMode.externalApplication);
+    // webview_flutter has no Windows implementation, so the desktop build
+    // hosts the identical document in Edge WebView2 instead.
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      return _WindowsArticleBodyWebView(
+        html: html,
+        baseUrl: AppConfig.apiBaseUrl,
+        onArticleLink: _openRelatedBySlug,
+        onExternalLink: onExternalLink,
+      );
+    }
     return _ArticleBodyWebView(
       html: html,
       baseUrl: AppConfig.apiBaseUrl,
       onArticleLink: _openRelatedBySlug,
-      onExternalLink: (uri) =>
-          launchUrl(uri, mode: LaunchMode.externalApplication),
+      onExternalLink: onExternalLink,
+    );
+  }
+}
+
+class _RelatedArticles extends StatelessWidget {
+  const _RelatedArticles({required this.articles, required this.onOpen});
+
+  final List<ArticleSummary> articles;
+  final void Function(ArticleSummary article) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 26, 16, 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Continue Reading',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: context.enclavd.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final a in articles)
+          ArticleCard(article: a, onTap: () => onOpen(a)),
+      ],
     );
   }
 }
@@ -520,14 +580,13 @@ class _ArticleBodyWebViewState extends State<_ArticleBodyWebView> {
     _controller
         .runJavaScriptReturningResult('document.documentElement.scrollHeight')
         .then((value) {
-          var raw = '$value'.trim();
-          if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-            raw = raw.substring(1, raw.length - 1);
-          }
-          final h = int.tryParse(raw);
-          if (h != null && h > 0) _onMeasure(JavaScriptMessage(message: '$h'));
-        })
-        .catchError((_) {});
+      var raw = '$value'.trim();
+      if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+        raw = raw.substring(1, raw.length - 1);
+      }
+      final h = int.tryParse(raw);
+      if (h != null && h > 0) _onMeasure(JavaScriptMessage(message: '$h'));
+    }).catchError((_) {});
   }
 
   NavigationDecision _onNavigationRequest(NavigationRequest request) {
@@ -559,6 +618,137 @@ class _ArticleBodyWebViewState extends State<_ArticleBodyWebView> {
           // are in: the HTML keeps the body invisible until then, and this
           // shimmer occupies the same box so the transition is clean instead
           // of a flash of fallback glyphs.
+          if (!_ready) const Positioned.fill(child: _ArticleBodySkeleton()),
+        ],
+      ),
+    );
+  }
+}
+
+/// Windows article body: the same HTML document as mobile, hosted in Edge
+/// WebView2 through flutter_inappwebview. The document's
+/// `EnclavdBridge.postMessage(value)` calls are mapped onto an
+/// InAppWebView JS handler of the same name, so the measurement/reveal
+/// protocol is unchanged.
+class _WindowsArticleBodyWebView extends StatefulWidget {
+  const _WindowsArticleBodyWebView({
+    required this.html,
+    required this.baseUrl,
+    required this.onArticleLink,
+    required this.onExternalLink,
+  });
+
+  final String html;
+  final String baseUrl;
+  final void Function(String slug) onArticleLink;
+  final void Function(Uri uri) onExternalLink;
+
+  @override
+  State<_WindowsArticleBodyWebView> createState() =>
+      _WindowsArticleBodyWebViewState();
+}
+
+/// Defines the channel name the document posts to, on top of the bridge
+/// flutter_inappwebview installs (`window.flutter_inappwebview`).
+const String _windowsBridgeShim = '''
+window.EnclavdBridge = {
+  postMessage: function (value) {
+    try {
+      window.flutter_inappwebview.callHandler('EnclavdBridge', String(value));
+    } catch (e) {}
+  }
+};
+''';
+
+class _WindowsArticleBodyWebViewState
+    extends State<_WindowsArticleBodyWebView> {
+  int _height = 0;
+  bool _ready = false;
+
+  void _onMeasure(String raw) {
+    if (!mounted) return;
+    final text = raw.trim();
+    if (text == 'ready') {
+      if (!_ready) setState(() => _ready = true);
+      return;
+    }
+    final h = int.tryParse(text);
+    if (h == null || h <= 0 || h == _height) return;
+    setState(() => _height = h);
+  }
+
+  Future<void> _measure(InAppWebViewController controller) async {
+    try {
+      final value = await controller.evaluateJavascript(
+        source: 'document.documentElement.scrollHeight',
+      );
+      _onMeasure('$value');
+    } catch (_) {
+      // A failed measure just keeps the previous height.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = _height > 0 ? _height.toDouble() : 300.0;
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            // Read-only body: keep WebView2 from grabbing focus on load,
+            // which otherwise scrolls the page down to it.
+            child: ExcludeFocus(
+              child: InAppWebView(
+                initialData: InAppWebViewInitialData(
+                  data: widget.html,
+                  baseUrl: WebUri(widget.baseUrl),
+                ),
+                initialSettings: InAppWebViewSettings(
+                  javaScriptEnabled: true,
+                  transparentBackground: true,
+                  supportZoom: false,
+                  verticalScrollBarEnabled: false,
+                  horizontalScrollBarEnabled: false,
+                  disableContextMenu: true,
+                ),
+                initialUserScripts: UnmodifiableListView<UserScript>([
+                  UserScript(
+                    source: _windowsBridgeShim,
+                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                  ),
+                ]),
+                onWebViewCreated: (controller) {
+                  controller.addJavaScriptHandler(
+                    handlerName: 'EnclavdBridge',
+                    callback: (args) {
+                      if (args.isNotEmpty) _onMeasure('${args.first}');
+                      return null;
+                    },
+                  );
+                },
+                onLoadStop: (controller, _) => _measure(controller),
+                shouldOverrideUrlLoading: (controller, action) async {
+                  final uri = action.request.url;
+                  if (uri == null) return NavigationActionPolicy.ALLOW;
+                  if (uri.scheme != 'http' && uri.scheme != 'https') {
+                    return NavigationActionPolicy.ALLOW;
+                  }
+                  final base = Uri.parse(widget.baseUrl);
+                  if (uri.host == base.host &&
+                      uri.path.startsWith('/article/')) {
+                    final slug =
+                        uri.path.substring('/article/'.length).split('/').first;
+                    if (slug.isNotEmpty) widget.onArticleLink(slug);
+                  } else {
+                    widget.onExternalLink(uri);
+                  }
+                  return NavigationActionPolicy.CANCEL;
+                },
+              ),
+            ),
+          ),
           if (!_ready) const Positioned.fill(child: _ArticleBodySkeleton()),
         ],
       ),
@@ -683,11 +873,11 @@ String formatDateFull(String dbUtc) {
   final suffix = switch (d % 100) {
     11 || 12 || 13 => 'th',
     _ => switch (d % 10) {
-      1 => 'st',
-      2 => 'nd',
-      3 => 'rd',
-      _ => 'th',
-    },
+        1 => 'st',
+        2 => 'nd',
+        3 => 'rd',
+        _ => 'th',
+      },
   };
   final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
   final ampm = t.hour < 12 ? 'AM' : 'PM';

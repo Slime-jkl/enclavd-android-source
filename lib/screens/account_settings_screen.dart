@@ -12,6 +12,7 @@ import '../main.dart';
 import 'blocked_accounts_screen.dart';
 import 'login_screen.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../widgets/error_view.dart';
 import '../utils/user_facing_errors.dart';
 import '../widgets/enclavd_avatar.dart';
@@ -583,7 +584,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Account settings')),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(child: DesktopFrame(maxWidth: 680, child: _buildBody())),
     );
   }
 

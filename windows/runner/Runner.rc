@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.enclavd" "\0"
-            VALUE "FileDescription", "enclavd" "\0"
+            VALUE "FileDescription", "Enclavd" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "enclavd" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.enclavd. All rights reserved." "\0"
             VALUE "OriginalFilename", "enclavd.exe" "\0"
-            VALUE "ProductName", "enclavd" "\0"
+            VALUE "ProductName", "Enclavd" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

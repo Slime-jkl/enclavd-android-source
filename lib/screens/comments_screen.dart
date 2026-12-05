@@ -6,6 +6,7 @@ import '../api/feed_service.dart'; // Post
 import '../api/social_service.dart';
 import '../main.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../utils/content_spans.dart';
 import '../utils/submit_lock.dart';
 import '../widgets/comment_editor_sheet.dart';
@@ -404,76 +405,122 @@ class _CommentsScreenState extends State<CommentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+    final palette = context.enclavd;
+
+    // The post lives beside the thread on a desktop-sized window, so the
+    // comments keep a readable width instead of being one long phone column.
+    final commentsList = ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      children: [
+        if (!wide && _post != null) ..._header(_post!),
+        if (!wide && _postLoading) const _HeaderSkeleton(),
+        if (_commentsError != null && _comments.isEmpty)
+          AppEmptyState(
+            icon: FontAwesomeIcons.solidCommentDots,
+            title: 'Could not load comments',
+            message: 'Check your connection and try again.',
+            actionLabel: 'Try again',
+            actionIcon: FontAwesomeIcons.rotateRight,
+            onAction: _loadComments,
+            compact: true,
+          )
+        else if (_comments.isEmpty && !_commentsLoading)
+          AppEmptyState(
+            icon: FontAwesomeIcons.solidCommentDots,
+            title: 'No comments yet',
+            message: 'Be the first to reply to this post.',
+            actionLabel: 'Write a comment',
+            actionIcon: FontAwesomeIcons.solidCommentDots,
+            onAction: _commentFocus.requestFocus,
+            compact: true,
+          ),
+        CommentsSection(
+          comments: _comments,
+          loading: _commentsLoading,
+          // The empty and error states above own the whole list;
+          // the section only handles populated lists from here.
+          error: null,
+          hasMore: _commentsHasMore,
+          loadingMore: _commentsLoadingMore,
+          onLoadMore: _loadMoreComments,
+          onDelete: _deleteComment,
+          onEdit: _editComment,
+          onReply: _replyToComment,
+          onLike: _toggleCommentLike,
+          apiBaseUrl: widget.apiBaseUrl,
+          highlightId: widget.highlightCommentId,
+        ),
+      ],
+    );
+
+    // Pinned composer: always within reach of the keyboard.
+    final composer = Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: context.enclavd.card,
+        border:
+            Border(top: BorderSide(color: context.enclavd.border, width: 1)),
+      ),
+      child: CommentComposer(
+        controller: _commentController,
+        focusNode: _commentFocus,
+        sending: _commentLock.busy,
+        locked: _commentLock.locked,
+        replyTarget: _replyTarget,
+        onDismissReply: _dismissReplyTarget,
+        onSend: _sendComment,
+      ),
+    );
+
+    final pane = wide
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 4,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_post != null) ..._header(_post!),
+                      if (_postLoading) const _HeaderSkeleton(),
+                    ],
+                  ),
+                ),
+              ),
+              VerticalDivider(width: 1, color: palette.divider),
+              Expanded(
+                flex: 5,
+                child: Column(
+                  children: [
+                    Expanded(child: commentsList),
+                    composer,
+                  ],
+                ),
+              ),
+            ],
+          )
+        : Column(
+            children: [
+              Expanded(child: commentsList),
+              composer,
+            ],
+          );
+
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          children: [
-            _TopBar(commentCount: _commentCount, onClose: _close),
-            Divider(height: 1, color: context.enclavd.divider),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                children: [
-                  if (_post != null) ..._header(_post!),
-                  if (_postLoading) const _HeaderSkeleton(),
-                  if (_commentsError != null && _comments.isEmpty)
-                    AppEmptyState(
-                      icon: FontAwesomeIcons.solidCommentDots,
-                      title: 'Could not load comments',
-                      message: 'Check your connection and try again.',
-                      actionLabel: 'Try again',
-                      actionIcon: FontAwesomeIcons.rotateRight,
-                      onAction: _loadComments,
-                      compact: true,
-                    )
-                  else if (_comments.isEmpty && !_commentsLoading)
-                    AppEmptyState(
-                      icon: FontAwesomeIcons.solidCommentDots,
-                      title: 'No comments yet',
-                      message: 'Be the first to reply to this post.',
-                      actionLabel: 'Write a comment',
-                      actionIcon: FontAwesomeIcons.solidCommentDots,
-                      onAction: _commentFocus.requestFocus,
-                      compact: true,
-                    ),
-                  CommentsSection(
-                    comments: _comments,
-                    loading: _commentsLoading,
-                    // The empty and error states above own the whole list;
-                    // the section only handles populated lists from here.
-                    error: null,
-                    hasMore: _commentsHasMore,
-                    loadingMore: _commentsLoadingMore,
-                    onLoadMore: _loadMoreComments,
-                    onDelete: _deleteComment,
-                    onEdit: _editComment,
-                    onReply: _replyToComment,
-                    onLike: _toggleCommentLike,
-                    apiBaseUrl: widget.apiBaseUrl,
-                    highlightId: widget.highlightCommentId,
-                  ),
-                ],
-              ),
-            ),
-            // Pinned composer: always within reach of the keyboard.
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-              decoration: BoxDecoration(
-                color: context.enclavd.card,
-                border: Border(
-                    top: BorderSide(color: context.enclavd.border, width: 1)),
-              ),
-              child: CommentComposer(
-                controller: _commentController,
-                focusNode: _commentFocus,
-                sending: _commentLock.busy,
-                locked: _commentLock.locked,
-                replyTarget: _replyTarget,
-                onDismissReply: _dismissReplyTarget,
-                onSend: _sendComment,
-              ),
-            ),
-          ],
+        child: DesktopFrame(
+          maxWidth: 1120,
+          breakpoint: 1000,
+          child: Column(
+            children: [
+              _TopBar(commentCount: _commentCount, onClose: _close),
+              Divider(height: 1, color: palette.divider),
+              Expanded(child: pane),
+            ],
+          ),
         ),
       ),
     );

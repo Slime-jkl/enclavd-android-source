@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
   file_selector_windows
   firebase_core
+  flutter_inappwebview_windows
   gal
   screen_retriever_windows
   url_launcher_windows

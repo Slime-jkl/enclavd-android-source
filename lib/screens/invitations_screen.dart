@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../api/invitations_service.dart';
 import '../main.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../widgets/error_view.dart';
 import '../widgets/ui/app_button.dart';
 import '../services/analytics_service.dart';
@@ -161,7 +162,7 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Invitations')),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(child: DesktopFrame(maxWidth: 780, child: _buildBody())),
     );
   }
 
