@@ -45,7 +45,7 @@ class MessagesScreen extends StatefulWidget {
 }
 
 /// Width at which the inbox becomes a list + thread master-detail.
-const double _twoPaneWidth = 1000;
+const double _twoPaneWidth = 768;
 
 class _MessagesScreenState extends State<MessagesScreen> {
   MessagesService? _messages;
@@ -297,7 +297,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
             }
             return Row(
               children: [
-                SizedBox(width: 340, child: list),
+                SizedBox(width: 300, child: list),
                 VerticalDivider(width: 1, color: palette.divider),
                 Expanded(child: _buildChatPane()),
               ],

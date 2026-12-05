@@ -84,6 +84,7 @@ class FeedSuggestionsRail extends StatelessWidget {
     required this.onOpenProfile,
     required this.onFollowSuggestion,
     this.busyUserId,
+    this.compact = false,
   });
 
   /// Rail payload; null while it loads or when the endpoint is missing.
@@ -97,6 +98,80 @@ class FeedSuggestionsRail extends StatelessWidget {
   final ValueChanged<SuggestedUser> onFollowSuggestion;
 
   /// User id whose follow button is mid-request.
+  final int? busyUserId;
+
+  /// 25% rail on tablets: use icon-only follow buttons so usernames fit.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final rail = data;
+    return _RailList(
+      cards: [
+        if (suggestions.isNotEmpty)
+          _RailCard(
+            icon: FontAwesomeIcons.userPlus,
+            title: 'Suggestions',
+            child: _peopleList(
+              suggestions
+                  .map(
+                    (s) => _RailPerson(
+                      id: s.id,
+                      username: s.username,
+                      avatarPath: s.profilePictureUrl,
+                      rank: s.rank,
+                      note: _noteFor(s),
+                      trailing: _FollowPill(
+                        label: s.followLabel,
+                        busy: busyUserId == s.id,
+                        iconOnly: compact,
+                        onPressed: () => onFollowSuggestion(s),
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onOpenProfile,
+            ),
+          ),
+        if (rail != null && rail.members.isNotEmpty)
+          _RailCard(
+            icon: FontAwesomeIcons.userGraduate,
+            title: 'Newest members',
+            child: _peopleList(
+              rail.members
+                  .map((u) => _RailPerson(
+                        id: u.id,
+                        username: u.username,
+                        avatarPath: u.profilePictureUrl,
+                        rank: u.rank,
+                      ))
+                  .toList(),
+              onOpenProfile,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Tablet middle-break sidebar: the right-hand Suggestions / Newest cards
+/// with the left-hand Popular hashtags / Top prestige cards stacked below.
+class FeedTabletRail extends StatelessWidget {
+  const FeedTabletRail({
+    super.key,
+    required this.data,
+    required this.suggestions,
+    required this.onOpenProfile,
+    required this.onOpenHashtag,
+    required this.onFollowSuggestion,
+    this.busyUserId,
+  });
+
+  final DiscoverData? data;
+  final List<SuggestedUser> suggestions;
+  final ValueChanged<int> onOpenProfile;
+  final ValueChanged<String> onOpenHashtag;
+  final ValueChanged<SuggestedUser> onFollowSuggestion;
   final int? busyUserId;
 
   @override
@@ -134,6 +209,41 @@ class FeedSuggestionsRail extends StatelessWidget {
             title: 'Newest members',
             child: _peopleList(
               rail.members
+                  .map((u) => _RailPerson(
+                        id: u.id,
+                        username: u.username,
+                        avatarPath: u.profilePictureUrl,
+                        rank: u.rank,
+                      ))
+                  .toList(),
+              onOpenProfile,
+            ),
+          ),
+        if (rail != null && rail.hashtags.isNotEmpty)
+          _RailCard(
+            icon: FontAwesomeIcons.hashtag,
+            title: 'Popular hashtags',
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tag in rail.hashtags)
+                    _TagChip(
+                      tag: tag.tag,
+                      onTap: () => onOpenHashtag(tag.tag),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (rail != null && rail.prestige.isNotEmpty)
+          _RailCard(
+            icon: FontAwesomeIcons.crown,
+            title: 'Top prestige',
+            child: _peopleList(
+              rail.prestige
                   .map((u) => _RailPerson(
                         id: u.id,
                         username: u.username,
@@ -280,17 +390,65 @@ class _FollowPill extends StatelessWidget {
     required this.label,
     required this.busy,
     required this.onPressed,
+    this.iconOnly = false,
   });
 
   final String label;
   final bool busy;
+  final bool iconOnly;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.enclavd;
+    final following = label.toLowerCase().startsWith('following');
+    if (iconOnly) {
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          label: label,
+          child: SizedBox(
+            height: 22,
+            width: 30,
+            child: TextButton(
+              onPressed: busy ? null : onPressed,
+              style: TextButton.styleFrom(
+                foregroundColor: theme.primaryButtonText,
+                backgroundColor: theme.primaryButton,
+                disabledForegroundColor:
+                    theme.primaryButtonText.withValues(alpha: 0.6),
+                disabledBackgroundColor:
+                    theme.primaryButton.withValues(alpha: 0.6),
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(30, 22),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                ),
+              ),
+              child: busy
+                  ? SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: theme.primaryButtonText,
+                      ),
+                    )
+                  : FaIcon(
+                      following
+                          ? FontAwesomeIcons.userCheck
+                          : FontAwesomeIcons.userPlus,
+                      size: 11,
+                    ),
+            ),
+          ),
+        ),
+      );
+    }
     return SizedBox(
-      height: 26,
+      height: 22,
       child: TextButton(
         onPressed: busy ? null : onPressed,
         style: TextButton.styleFrom(
@@ -299,13 +457,13 @@ class _FollowPill extends StatelessWidget {
           disabledForegroundColor:
               theme.primaryButtonText.withValues(alpha: 0.6),
           disabledBackgroundColor: theme.primaryButton.withValues(alpha: 0.6),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          minimumSize: const Size(0, 26),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(0, 22),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(7),
           ),
-          textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
         ),
         child: busy
             ? SizedBox(

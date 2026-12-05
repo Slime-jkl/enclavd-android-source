@@ -1220,53 +1220,29 @@ class _FeedScreenState extends State<FeedScreen>
             height: 56,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                if (constraints.maxWidth >= 920) {
-                  final third = constraints.maxWidth / 3;
-                  return Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            menu,
-                            const SizedBox(width: 4),
-                            const BrandLogo(height: 20),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minWidth: third),
-                            child: Center(child: links),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: actions,
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                return Row(
+                return Stack(
                   children: [
-                    menu,
-                    const SizedBox(width: 4),
-                    const BrandLogo(height: 20),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: links,
-                        ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Row(
+                        children: [
+                          menu,
+                          const SizedBox(width: 4),
+                          const BrandLogo(height: 20),
+                        ],
                       ),
                     ),
-                    actions,
+                    Positioned.fill(
+                      child: Center(child: links),
+                    ),
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: actions,
+                    ),
                   ],
                 );
               },
@@ -1475,59 +1451,215 @@ class _FeedScreenState extends State<FeedScreen>
 
   // Wide layouts (desktop / tablet) take the site's feed shape: the
   // website's two side columns flanking a readable, centred feed column.
-  // The single [desktop] breakpoint also switches the shell (side nav,
-  // grouped header actions) away from its phone form. 800dp is the
-  // narrowest width where the centred nav and the grouped actions still
-  // clear each other; below it the phone shell is the honest fit.
-  static const double _desktopBreakpoint = 800;
+  // Tablet shell breakpoint. 768dp is the narrowest common tablet width
+  // (iPad 9.7 in portrait); below it the phone shell is the honest fit.
+  static const double _desktopBreakpoint = 768;
 
-  /// Content width that fits a readable feed column plus one rail. At 600dp
-  /// the rail leaves the feed ~230dp wide, which shreds post text and clips
-  /// the header, so two columns only start once the feed can keep its width.
-  static const double _twoColumnWidth = 800;
+  /// Tablets always get the full three-column shell. Two columns are no
+  /// longer a distinct mode: at 768dp the compact rails still leave the
+  /// feed ~370dp, which is readable.
+  static const double _twoColumnWidth = 768;
 
-  /// Content width that fits feed + both rails without squeezing the feed
-  /// below its readable width. The rails need 476dp, so 1100dp leaves the
-  /// feed ~570dp; at the full 1172dp it reaches its 640dp cap.
+  /// The full tablet layout starts at 768dp. Under 1000dp the rails use
+  /// their compact widths so the feed keeps a readable column; above that
+  /// they use the full 204/248dp.
   static const double _threeColumnWidth = 1100;
 
   static const double _feedColumnMaxWidth = 640;
   static const double _leftRailWidth = 204;
   static const double _rightRailWidth = 248;
 
+  Future<void> _openDiscoverDrawer() async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Trending',
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, _, __) {
+        final width = MediaQuery.sizeOf(dialogContext).width;
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: Theme.of(dialogContext).scaffoldBackgroundColor,
+            child: SizedBox(
+              width: width.clamp(280.0, 340.0),
+              height: double.infinity,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 6, 4),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Trending',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            icon: const FaIcon(FontAwesomeIcons.xmark, size: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+                        child: FeedDiscoverRail(
+                          data: _discover,
+                          onOpenProfile: _openProfile,
+                          onOpenHashtag: _openHashtag,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openSuggestionsDrawer() async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Discover',
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, _, __) {
+        final width = MediaQuery.sizeOf(dialogContext).width;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: Theme.of(dialogContext).scaffoldBackgroundColor,
+            child: SizedBox(
+              width: width.clamp(280.0, 340.0),
+              height: double.infinity,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 6, 4),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Discover',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            icon: const FaIcon(FontAwesomeIcons.xmark, size: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+                        child: FeedSuggestionsRail(
+                          data: _discover,
+                          suggestions: _suggestions,
+                          busyUserId: _suggestionsBusyId,
+                          onOpenProfile: _openProfile,
+                          onFollowSuggestion: _followSuggestion,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildBody() {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        if (width < _twoColumnWidth) return _buildFeedPane(wide: false);
-        final threeColumn = width >= _threeColumnWidth;
-        // Feed + rails read as one centred group, like the website's
-        // three-column shell rather than a stretched-apart pair.
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (threeColumn) ...[
-                SizedBox(
-                  width: _leftRailWidth,
-                  child: FeedDiscoverRail(
-                    data: _discover,
-                    onOpenProfile: _openProfile,
-                    onOpenHashtag: _openHashtag,
+        if (width < _twoColumnWidth) {
+          return _buildFeedPane(wide: false, showTrending: true);
+        }
+
+        if (width < _threeColumnWidth) {
+          // Middle break: feed + right-hand menu. The left menu is available
+          // from a button so the feed keeps the room and the familiar
+          // feed-plus-right-bar shape is preserved.
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(maxWidth: _feedColumnMaxWidth),
+                      child: _buildFeedPane(wide: true, showTrending: width < _threeColumnWidth),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 24),
+                SizedBox(
+                  width: 248,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 44),
+                          child: FeedSuggestionsRail(
+                            data: _discover,
+                            suggestions: _suggestions,
+                            busyUserId: _suggestionsBusyId,
+                            onOpenProfile: _openProfile,
+                            onFollowSuggestion: _followSuggestion,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
-              Flexible(
-                child: ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(maxWidth: _feedColumnMaxWidth),
-                  child: _buildFeedPane(wide: true),
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: _leftRailWidth,
+                child: FeedDiscoverRail(
+                  data: _discover,
+                  onOpenProfile: _openProfile,
+                  onOpenHashtag: _openHashtag,
                 ),
               ),
-              const SizedBox(width: 24),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(maxWidth: _feedColumnMaxWidth),
+                    child: _buildFeedPane(wide: true, showTrending: width < _threeColumnWidth),
+                  ),
+                ),
+              ),
               SizedBox(
                 width: _rightRailWidth,
                 child: FeedSuggestionsRail(
@@ -1547,7 +1679,7 @@ class _FeedScreenState extends State<FeedScreen>
 
   /// The scrolling feed itself. On wide layouts the rail carries the
   /// suggestions, so the horizontal row is dropped there.
-  Widget _buildFeedPane({required bool wide}) {
+  Widget _buildFeedPane({required bool wide, required bool showTrending}) {
     final sidePadding = wide ? 4.0 : 12.0;
     if (!_initialLoadDone && _loading) {
       // Skeleton cards while the first page loads, never a bare spinner.
@@ -1587,7 +1719,8 @@ class _FeedScreenState extends State<FeedScreen>
       );
     }
     final showSuggestions = !wide && _suggestions.isNotEmpty;
-    final suggestionsOffset = showSuggestions ? 1 : 0;
+    final headerOffset = showTrending ? 1 : 0;
+    final suggestionsOffset = headerOffset + (showSuggestions ? 1 : 0);
     final feedbackForms = _feedback?.forms ?? const <FeedbackBanner>[];
     final hasCarousel = _showTestBanner || feedbackForms.isNotEmpty;
     final bannerOffset = suggestionsOffset + (hasCarousel ? 1 : 0);
@@ -1597,9 +1730,49 @@ class _FeedScreenState extends State<FeedScreen>
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.symmetric(horizontal: sidePadding, vertical: 8),
-          itemCount: _posts.length + (_loading ? 1 : 0) + bannerOffset,
+          itemCount:
+              _posts.length + (_loading ? 1 : 0) + bannerOffset,
           itemBuilder: (context, index) {
-            if (index == 0 && showSuggestions) {
+            if (index == 0 && showTrending) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 4, 12),
+                child: Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: _openDiscoverDrawer,
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.enclavd.textSecondary,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        side: BorderSide(color: context.enclavd.border),
+                      ),
+                    ),
+                    icon: const FaIcon(FontAwesomeIcons.fire, size: 13),
+                    label: const Text('Trending'),
+                  ),
+                  const Spacer(),
+                  if (!wide)
+                    TextButton.icon(
+                      onPressed: _openSuggestionsDrawer,
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.enclavd.textSecondary,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                          side: BorderSide(color: context.enclavd.border),
+                        ),
+                      ),
+                      icon: const FaIcon(FontAwesomeIcons.solidCompass, size: 13),
+                      label: const Text('Discover'),
+                    ),
+                ],
+              ),
+              );
+            }
+            if (index == headerOffset && showSuggestions) {
               return SuggestionRow(
                 users: _suggestions,
                 busyUserId: _suggestionsBusyId,

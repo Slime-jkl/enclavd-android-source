@@ -1131,21 +1131,22 @@ class PostContentState extends State<PostContent> {
   }
 }
 
-/// Probe an image's aspect ratio with a tiny 128px decode, one shot. The
-/// listener detaches as soon as the ratio is known, so the only frame left
-/// alive is the display decode.
+/// Probe an image's dimensions with a capped decode, one shot. The listener
+/// detaches as soon as the size is known, so the only frame left alive is the
+/// display decode. 1024px is enough to distinguish a full-width upload from a
+/// low-resolution one on our widest feed column.
 class _AspectProbe extends StatefulWidget {
   const _AspectProbe({required this.url, required this.builder});
 
   final String url;
-  final Widget Function(BuildContext context, double? aspect) builder;
+  final Widget Function(BuildContext context, Size? size) builder;
 
   @override
   State<_AspectProbe> createState() => _AspectProbeState();
 }
 
 class _AspectProbeState extends State<_AspectProbe> {
-  double? _aspect;
+  Size? _size;
   ImageStream? _stream;
   bool _probeStarted = false;
 
@@ -1154,8 +1155,11 @@ class _AspectProbeState extends State<_AspectProbe> {
       // Probe decode was only for the aspect ratio; detach immediately.
       _stream?.removeListener(_probeListener);
       _stream = null;
-      if (!mounted || _aspect != null) return;
-      setState(() => _aspect = info.image.width / info.image.height);
+      if (!mounted || _size != null) return;
+      setState(() => _size = Size(
+            info.image.width.toDouble(),
+            info.image.height.toDouble(),
+          ));
     },
     // Probe failures fall through to EnclavdImage's errorBuilder.
     onError: (_, __) {
@@ -1171,7 +1175,7 @@ class _AspectProbeState extends State<_AspectProbe> {
     if (oldWidget.url == widget.url) return;
     _stream?.removeListener(_probeListener);
     _stream = null;
-    _aspect = null;
+    _size = null;
     _probeStarted = false;
     _ensureProbe();
   }
@@ -1186,7 +1190,7 @@ class _AspectProbeState extends State<_AspectProbe> {
     if (_probeStarted) return;
     _probeStarted = true;
     final provider = ResizeImage.resizeIfNeeded(
-      128,
+      1024,
       null,
       CachedNetworkImageProvider(widget.url),
     );
@@ -1198,7 +1202,7 @@ class _AspectProbeState extends State<_AspectProbe> {
   @override
   Widget build(BuildContext context) {
     _ensureProbe();
-    return widget.builder(context, _aspect);
+    return widget.builder(context, _size);
   }
 }
 
@@ -1222,14 +1226,17 @@ class PostImageState extends State<PostImage> {
     return Center(
       child: _AspectProbe(
         url: _url,
-        builder: (context, aspect) => LayoutBuilder(
+        builder: (context, size) => LayoutBuilder(
           builder: (context, constraints) {
             final contentWidth = constraints.maxWidth;
-            // Cap at 50vh like the site's max-h-[50vh].
-            final maxHeight = MediaQuery.sizeOf(context).height * 0.5;
-            final height = aspect == null
-                ? 180.0 // probing: shimmer at a sane default
-                : math.min(contentWidth / aspect, maxHeight);
+            final aspect = size == null || size.height == 0
+                ? null
+                : size.width / size.height;
+            // Never upscale a low-resolution upload past its natural width.
+            final displayWidth = aspect == null
+                ? contentWidth
+                : math.min(contentWidth, size!.width);
+            final height = aspect == null ? 180.0 : displayWidth / aspect;
             return GestureDetector(
               onTap: () => showPostImageViewer(context, [_url]),
               // Long-press saves to the gallery; tap opens the fullscreen viewer.
@@ -1239,7 +1246,7 @@ class PostImageState extends State<PostImage> {
                 children: [
                   EnclavdImage(
                     _url,
-                    width: contentWidth,
+                    width: displayWidth,
                     height: height,
                     fit: BoxFit.contain,
                     errorAsset: 'assets/images/no-image.jpg',
@@ -1296,18 +1303,21 @@ class _PostCarouselState extends State<PostCarousel> {
         // The frame follows the lead image's ratio, so swiping never
         // resizes the card; other slides letterbox inside it.
         url: urls.first,
-        builder: (context, aspect) => LayoutBuilder(
+        builder: (context, size) => LayoutBuilder(
           builder: (context, constraints) {
             final contentWidth = constraints.maxWidth;
-            final maxHeight = MediaQuery.sizeOf(context).height * 0.5;
-            final height = aspect == null
-                ? 180.0
-                : math.min(contentWidth / aspect, maxHeight);
+            final aspect = size == null || size.height == 0
+                ? null
+                : size.width / size.height;
+            final displayWidth = aspect == null
+                ? contentWidth
+                : math.min(contentWidth, size!.width);
+            final height = aspect == null ? 180.0 : displayWidth / aspect;
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: contentWidth,
+                  width: displayWidth,
                   height: height,
                   child: GestureDetector(
                     onTap: () => showPostImageViewer(
@@ -1331,7 +1341,7 @@ class _PostCarouselState extends State<PostCarousel> {
                           onPageChanged: (i) => setState(() => _index = i),
                           itemBuilder: (context, i) => EnclavdImage(
                             urls[i],
-                            width: contentWidth,
+                            width: displayWidth,
                             height: height,
                             fit: BoxFit.contain,
                             errorAsset: 'assets/images/no-image.jpg',
