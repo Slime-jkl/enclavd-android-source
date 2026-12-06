@@ -1,22 +1,19 @@
-import '../api/articles_service.dart';
-
 /// Builds the article body document rendered in the detail screen's WebView.
 ///
 /// Same document as the site's article.php: the stored content is injected
 /// as-is (the site decodes with htmlspecialchars_decode() and echoes it
 /// raw) and the CSS is a mobile-adapted port of the site's
-/// `.article-content` rules on the app's card background. The "Continue
-/// Reading" cards are appended as tappable /article/<slug> links the
-/// WebView's navigation delegate pushes as native detail screens. Relative
-/// media URLs resolve against [baseUrl].
+/// `.article-content` rules on the app's card background. "Continue Reading"
+/// is rendered natively by the detail screen, not by this document.
+/// Root-relative media and link URLs are rewritten against [baseUrl] so the
+/// page survives hosts that ignore the base URL supplied with the initial
+/// HTML.
 String buildArticleHtml({
   required String contentHtml,
-  required List<ArticleSummary> related,
   required String baseUrl,
   String fontCss = '',
 }) {
-  final css =
-      '''
+  final css = '''
     $fontCss
     /* Hidden until the bundled Montserrat faces are ready (see the reveal
        script at the bottom of the document). Without this the WebView paints
@@ -64,24 +61,13 @@ String buildArticleHtml({
     .article-content .ql-align-right { text-align: right; }
     .article-content .ql-align-justify { text-align: justify; }
     .article-content .ql-align-center img { display: inline-block; margin-left: auto; margin-right: auto; }
-    .related { margin-top: 2em; border-top: 1px solid #374151; padding-top: 1.4em; }
-    .related h2 { font-size: 1.25em; font-weight: 700; color: #f9fafb; margin: 0 0 1em; }
-    .rel-card {
-      display: block; background: #1f2937; border-radius: 12px; overflow: hidden;
-      margin: 14px 0; text-decoration: none; border: 1px solid #1f2937;
-    }
-    .rel-card img { width: 100%; height: 132px; object-fit: cover; display: block; }
-    .rel-card .t { padding: 12px 14px; color: #f9fafb; font-weight: 600; font-size: 14px; line-height: 1.35; }
   ''';
 
-  final relatedHtml = related.isEmpty
-      ? ''
-      : '''
-    <div class="related">
-      <h2>Continue Reading</h2>
-      ${related.map(_relatedCard).join()}
-    </div>
-  ''';
+  // WebView2 (and some Android WebView builds) ignore the base URL passed
+  // with initialData, which left every relative cover/content image blank.
+  // Rewrite root-relative attributes up front so the document is self-
+  // contained wherever it is hosted.
+  final bodyHtml = _absolutize(contentHtml, baseUrl);
 
   return '''
 <!DOCTYPE html>
@@ -98,9 +84,8 @@ String buildArticleHtml({
 </head>
 <body>
 <div class="article-content">
-$contentHtml
+$bodyHtml
 </div>
-$relatedHtml
 <script>
   // Auto-height bridge: report the document height to the native WebView
   // host (EnclavdBridge channel) on load, on every image/font load (a
@@ -148,22 +133,11 @@ $relatedHtml
 ''';
 }
 
-String _relatedCard(ArticleSummary a) {
-  final cover = a.cover.isEmpty ? '' : '<img src="${_esc(a.cover)}" alt="">';
-  return '''
-<a class="rel-card" href="/article/${_esc(a.slug)}">
-  $cover
-  <div class="t">${_esc(a.title)}</div>
-</a>
-''';
+/// Rewrites root-relative `src`/`href`/`poster` attributes to absolute URLs.
+String _absolutize(String html, String baseUrl) {
+  final base = baseUrl.replaceAll(RegExp(r'/+$'), '');
+  return html.replaceAllMapped(
+    RegExp('''(src|href|poster)=(["']?)/(?!/)'''),
+    (m) => '${m[1]}=${m[2]}$base/',
+  );
 }
-
-/// HTML-escapes a plain-text value for injection into the document (titles,
-/// slugs, cover paths). The article BODY is raw HTML by contract and is
-/// intentionally NOT escaped by the caller.
-String _esc(String s) => s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');

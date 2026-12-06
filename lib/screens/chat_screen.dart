@@ -36,6 +36,7 @@ class ChatScreen extends StatefulWidget {
     this.participantAvatar,
     this.participantRank,
     this.participantIsOnline = false,
+    this.embedded = false,
   });
 
   final int conversationId;
@@ -52,6 +53,10 @@ class ChatScreen extends StatefulWidget {
   /// ('Blocked' for deactivated accounts).
   final String? participantRank;
   final bool participantIsOnline;
+
+  /// Rendered inside another screen (desktop master-detail): no Scaffold,
+  /// no app bar, just a header row and the thread.
+  final bool embedded;
 
   /// Reconcile/fallback cadence while the thread is open (WS is primary).
   static const Duration pollInterval = Duration(seconds: 15);
@@ -780,59 +785,83 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final palette = context.enclavd;
     final blocked = _blocked;
+    final header = _ChatHeader(
+      name: widget.participantName.isEmpty
+          ? 'Conversation'
+          : widget.participantName,
+      avatar: widget.participantAvatar,
+      rank: widget.participantRank,
+      online: widget.participantIsOnline,
+      blocked: blocked,
+      onTap: widget.participantId == null ? null : _openParticipant,
+    );
+    final blockButton = IconButton(
+      key: const ValueKey('block-button'),
+      tooltip: _blockedByMe ? 'Unblock user' : 'Block user',
+      onPressed: _busyBlock ? null : _toggleBlock,
+      style: IconButton.styleFrom(
+        backgroundColor: palette.card,
+        foregroundColor: _blockedByMe ? palette.error : palette.textSecondary,
+        side: BorderSide(color: palette.border),
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(38, 38),
+        shape: const CircleBorder(),
+      ),
+      icon: FaIcon(
+        _blockedByMe ? FontAwesomeIcons.userCheck : FontAwesomeIcons.userSlash,
+        size: 15,
+      ),
+    );
+
+    if (widget.embedded) {
+      // Desktop master-detail: the host screen supplies the app bar.
+      return Column(
+        children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.only(left: 6, right: 10),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: palette.divider)),
+            ),
+            child: Row(
+              children: [
+                Expanded(child: header),
+                blockButton,
+              ],
+            ),
+          ),
+          Expanded(child: _buildConversationBody(blocked)),
+        ],
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: _ChatHeader(
-          name: widget.participantName.isEmpty
-              ? 'Conversation'
-              : widget.participantName,
-          avatar: widget.participantAvatar,
-          rank: widget.participantRank,
-          online: widget.participantIsOnline,
-          blocked: blocked,
-          onTap: widget.participantId == null ? null : _openParticipant,
-        ),
+        title: header,
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: IconButton(
-              key: const ValueKey('block-button'),
-              tooltip: _blockedByMe ? 'Unblock user' : 'Block user',
-              onPressed: _busyBlock ? null : _toggleBlock,
-              style: IconButton.styleFrom(
-                backgroundColor: palette.card,
-                foregroundColor:
-                    _blockedByMe ? palette.error : palette.textSecondary,
-                side: BorderSide(color: palette.border),
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(38, 38),
-                shape: const CircleBorder(),
-              ),
-              icon: FaIcon(
-                _blockedByMe
-                    ? FontAwesomeIcons.userCheck
-                    : FontAwesomeIcons.userSlash,
-                size: 15,
-              ),
-            ),
-          ),
+              padding: const EdgeInsets.only(right: 10), child: blockButton),
         ],
       ),
-      body: SafeArea(
-        // Gesture-nav phones draw under the system bar; the input bar clears it.
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              children: [
-                if (blocked) _buildBlockedBanner(),
-                Expanded(child: _buildThread()),
-                _buildTypingIndicator(),
-                _buildInputBar(),
-              ],
-            ),
+      body: _buildConversationBody(blocked),
+    );
+  }
+
+  Widget _buildConversationBody(bool blocked) {
+    return SafeArea(
+      // Gesture-nav phones draw under the system bar; the input bar clears it.
+      top: false,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            children: [
+              if (blocked) _buildBlockedBanner(),
+              Expanded(child: _buildThread()),
+              _buildTypingIndicator(),
+              _buildInputBar(),
+            ],
           ),
         ),
       ),

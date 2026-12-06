@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/api_client.dart';
 import '../api/articles_service.dart';
 import '../api/auth_service.dart';
+import '../api/discover_service.dart';
 import '../api/feed_service.dart';
 import '../api/feedback_service.dart';
 import '../api/site_config_service.dart';
@@ -23,6 +25,7 @@ import '../utils/post_list.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/enclavd_avatar.dart';
 import '../widgets/error_view.dart';
+import '../widgets/feed_sidebar.dart';
 import '../widgets/feedback_carousel.dart';
 import '../widgets/post_card.dart';
 import '../widgets/shimmer.dart';
@@ -30,12 +33,15 @@ import '../widgets/suggestion_row.dart';
 import '../widgets/ui/app_empty_state.dart';
 import '../widgets/ui/app_motion.dart';
 import '../widgets/ui/app_nav_bar.dart';
+import '../widgets/ui/desktop_popover.dart';
 import '../widgets/user_menu_drawer.dart';
+import '../widgets/user_menu_panel.dart';
 import 'compose_screen.dart';
 import 'articles_screen.dart';
 import 'ban_screen.dart';
 import 'domains_screen.dart';
 import 'feedback_screen.dart';
+import 'hashtag_screen.dart';
 import 'login_screen.dart';
 import 'maintenance_screen.dart';
 import 'messages_screen.dart';
@@ -44,6 +50,102 @@ import 'profile_screen.dart';
 import 'search_screen.dart';
 import 'test_screen.dart';
 import 'votes_screen.dart';
+
+/// The feed never gets wider than a social-feed column, however wide the
+/// window is. Space beyond it goes to the side menus, never to the post card
+/// and never to variable gutters.
+const double _feedColumnMaxWidth = 560;
+
+/// A rail never shrinks below this; that is what drives the breakpoints.
+const double _railMinWidth = 220;
+
+/// The whitespace between the feed and either rail. Fixed at every width.
+const double _columnGap = 16;
+
+const double _pagePadding = 12;
+
+/// The exact fit for the capped feed plus one minimum-width rail.
+const double _twoColumnWidth =
+    _feedColumnMaxWidth + _railMinWidth + _columnGap + _pagePadding * 2;
+
+/// The exact fit for the capped feed with a minimum-width rail on each side.
+/// At this width both menus are already usable; no extra breathing room is
+/// needed before showing the left rail.
+const double _threeColumnWidth =
+    _feedColumnMaxWidth + _railMinWidth * 2 + _columnGap * 2 + _pagePadding * 2;
+
+/// Widths for the feed shell at a given window width.
+///
+/// The feed is capped; the rails absorb whatever is left at either end, so
+/// the gap between a rail and the feed is always [gap]. There is no `Expanded`
+/// space around the feed, which is what used to turn extra window width into
+/// ever-growing gutters.
+@visibleForTesting
+class FeedColumnLayout {
+  const FeedColumnLayout({
+    required this.feedWidth,
+    required this.railWidth,
+    required this.hasLeftRail,
+    required this.hasRightRail,
+  });
+
+  final double feedWidth;
+  final double railWidth;
+  final bool hasLeftRail;
+  final bool hasRightRail;
+
+  double get gap => _columnGap;
+  double get pagePadding => _pagePadding;
+}
+
+@visibleForTesting
+FeedColumnLayout feedColumnLayoutFor(double width) {
+  final contentWidth = math.max(0.0, width - _pagePadding * 2);
+  if (width >= _threeColumnWidth) {
+    final feedWidth = math.max(
+      0.0,
+      math.min(
+        _feedColumnMaxWidth,
+        contentWidth - _columnGap * 2 - _railMinWidth * 2,
+      ),
+    );
+    final railWidth = math.max(
+      _railMinWidth,
+      (contentWidth - feedWidth - _columnGap * 2) / 2,
+    );
+    return FeedColumnLayout(
+      feedWidth: feedWidth,
+      railWidth: railWidth,
+      hasLeftRail: true,
+      hasRightRail: true,
+    );
+  }
+  if (width >= _twoColumnWidth) {
+    final feedWidth = math.max(
+      0.0,
+      math.min(
+        _feedColumnMaxWidth,
+        contentWidth - _columnGap - _railMinWidth,
+      ),
+    );
+    final railWidth = math.max(
+      _railMinWidth,
+      contentWidth - feedWidth - _columnGap,
+    );
+    return FeedColumnLayout(
+      feedWidth: feedWidth,
+      railWidth: railWidth,
+      hasLeftRail: false,
+      hasRightRail: true,
+    );
+  }
+  return FeedColumnLayout(
+    feedWidth: math.min(_feedColumnMaxWidth, width),
+    railWidth: 0,
+    hasLeftRail: false,
+    hasRightRail: false,
+  );
+}
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
@@ -65,6 +167,11 @@ class _FeedScreenState extends State<FeedScreen>
   bool _maintenanceGateHandled = false;
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  // Anchors for the desktop popovers that hang off the header buttons.
+  final GlobalKey _menuAnchorKey = GlobalKey();
+  final GlobalKey _bellAnchorKey = GlobalKey();
+
+  bool get _isDesktop => MediaQuery.sizeOf(context).width >= _desktopBreakpoint;
   final _scrollController = ScrollController();
   final List<Post> _posts = [];
   FeedPage? _lastPage;
@@ -75,6 +182,9 @@ class _FeedScreenState extends State<FeedScreen>
   // Follow suggestions row (horizontal cards above the feed).
   List<SuggestedUser> _suggestions = [];
   int? _suggestionsBusyId;
+
+  // Desktop rail widgets (popular hashtags, top prestige, newest members).
+  DiscoverData? _discover;
 
   // Targeted feedback banners + the personality-test alert carousel.
   FeedbackBannerList? _feedback;
@@ -169,6 +279,7 @@ class _FeedScreenState extends State<FeedScreen>
     _loadMe();
     _loadFirst();
     _loadSuggestions();
+    _loadDiscover();
     _loadFeedback();
     _loadUnread();
     _loadNotifUnread();
@@ -362,6 +473,12 @@ class _FeedScreenState extends State<FeedScreen>
     );
   }
 
+  void _openHashtag(String tag) {
+    if (tag.isEmpty) return;
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => HashtagScreen(tag: tag)));
+  }
+
   Future<void> _loadUnread() async {
     final services = _services;
     if (services == null) return;
@@ -390,6 +507,20 @@ class _FeedScreenState extends State<FeedScreen>
     } catch (_) {
       // Non-fatal: the badge keeps its last known value.
     }
+  }
+
+  /// The member menu: a sliding drawer on phones (as shipped), a floating
+  /// panel under the menu button on desktop.
+  Future<void> _openUserMenu() async {
+    if (_isDesktop) {
+      await showUserMenuPopover(
+        context: context,
+        anchorKey: _menuAnchorKey,
+        onSignOut: _logout,
+      );
+      return;
+    }
+    _scaffoldKey.currentState?.openDrawer();
   }
 
   Future<void> _openMessages() async {
@@ -448,6 +579,23 @@ class _FeedScreenState extends State<FeedScreen>
   Future<void> _openNotifications() async {
     final services = _services;
     if (services == null) return;
+    if (_isDesktop) {
+      // Desktop: the bell drops its list down as a panel instead of
+      // replacing the whole window with a screen.
+      await showDesktopPopover(
+        context: context,
+        anchorKey: _bellAnchorKey,
+        width: 400,
+        maxHeight: 560,
+        child: NotificationsScreen(
+          notifications: services.notifications,
+          realtime: services.realtime,
+          embedded: true,
+        ),
+      );
+      if (mounted) _loadNotifUnread();
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NotificationsScreen(
@@ -520,6 +668,21 @@ class _FeedScreenState extends State<FeedScreen>
     } catch (_) {
       if (!mounted) return;
       setState(() => _suggestions = const []);
+    }
+  }
+
+  /// Desktop-rail widgets (popular hashtags, top prestige, newest
+  /// members). Fetched once per feed load; a server without the endpoint
+  /// simply yields no rail, so failures stay silent.
+  Future<void> _loadDiscover() async {
+    final services = _services;
+    if (services == null) return;
+    try {
+      final data = await DiscoverService(services.apiClient).fetch();
+      if (!mounted) return;
+      setState(() => _discover = data);
+    } catch (_) {
+      // No rail; the feed itself is unaffected.
     }
   }
 
@@ -627,6 +790,7 @@ class _FeedScreenState extends State<FeedScreen>
       // Fresh suggestions alongside the fresh feed (server cache may have
       // been invalidated by follows elsewhere).
       unawaited(_loadSuggestions());
+      unawaited(_loadDiscover());
       unawaited(_loadFeedback());
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -866,6 +1030,30 @@ class _FeedScreenState extends State<FeedScreen>
     final profileRankColor = me == null
         ? context.enclavd.textSecondary
         : context.enclavd.rankName(me.banned ? 'Blocked' : me.rank);
+    // One shell breakpoint: above it the side rail replaces the bottom bar
+    // and the header actions group up.
+    final desktop = MediaQuery.sizeOf(context).width >= _desktopBreakpoint;
+    final navAvatar = me != null
+        ? EnclavdAvatar(
+            size: 30,
+            url: me.avatarUrl(AppConfig.apiBaseUrl),
+            rank: me.banned ? 'Blocked' : me.rank,
+          )
+        : Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: context.enclavd.cardSecondary,
+            ),
+            child: Center(
+              child: FaIcon(
+                FontAwesomeIcons.solidUser,
+                size: 14,
+                color: context.enclavd.textSecondary,
+              ),
+            ),
+          );
     return PopScope(
       // Back from a secondary destination returns to Home instead of
       // dropping the whole app; back on Home still leaves.
@@ -886,144 +1074,76 @@ class _FeedScreenState extends State<FeedScreen>
           if (!mounted || _drawerOpen == open) return;
           setState(() => _drawerOpen = open);
         },
-        appBar: AppBar(
-          // Site header: menu leading, then the logo; notification icons on
-          // the right.
-          leading: IconButton(
-            key: const ValueKey('header-menu'),
-            icon: FaIcon(
-              FontAwesomeIcons.bars,
-              size: 20,
-              color: context.enclavd.textSecondary,
-            ),
-            tooltip: 'Menu',
-            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-          ),
-          titleSpacing: 8,
-          title: const BrandLogo(height: 22),
-          actions: [
-            // News link, moved out of the bottom navigation into the header
-            // and ordered before notifications and DMs.
-            if (_showNewsAction)
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  IconButton(
-                    key: const ValueKey('header-news'),
+        // Desktop gets the custom header so the destinations can sit dead
+        // centre on the window; phones keep the plain AppBar.
+        appBar: desktop
+            ? _buildDesktopHeader(tabs, me != null ? navAvatar : null)
+            : AppBar(
+                // Site header: menu leading, then the logo; notification icons on
+                // the right.
+                leading: KeyedSubtree(
+                  key: _menuAnchorKey,
+                  child: IconButton(
+                    key: const ValueKey('header-menu'),
                     icon: FaIcon(
-                      FontAwesomeIcons.solidNewspaper,
-                      size: 21,
+                      FontAwesomeIcons.bars,
+                      size: 20,
                       color: context.enclavd.textSecondary,
                     ),
-                    tooltip: 'News',
-                    onPressed: _openNews,
+                    tooltip: 'Menu',
+                    onPressed: _openUserMenu,
                   ),
-                  if (_hasNewArticles)
-                    Positioned(
-                      top: 9,
-                      right: 9,
-                      child: Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEF4444),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: context.enclavd.background,
-                            width: 1.5,
+                ),
+                titleSpacing: 8,
+                // Desktop puts the destinations in the header, website-style:
+                // logo, then the nav, then the action cluster on the right.
+                title: desktop
+                    ? Row(
+                        children: [
+                          const BrandLogo(height: 20),
+                          const SizedBox(width: 14),
+                          Flexible(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  for (var i = 0; i < tabs.length; i++)
+                                    _HeaderNavLink(
+                                      icon: _tabIconData(tabs[i]),
+                                      label: tabs[i].text,
+                                      selected: _navIndex == i,
+                                      onTap: () => _selectDestination(tabs, i),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : const BrandLogo(height: 22),
+                actions: [
+                  if (desktop && me != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Semantics(
+                        button: true,
+                        label: 'Your profile',
+                        child: InkWell(
+                          onTap: () => _selectProfileTab(tabs),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: navAvatar,
                           ),
                         ),
                       ),
                     ),
+                  ..._headerActions(context, desktop),
                 ],
               ),
-            // Bell notifications link (red unread badge, 99+ capped).
-            if (AppConfig.enableNotifications) ...[
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  IconButton(
-                    icon: FaIcon(
-                      FontAwesomeIcons.solidBell,
-                      size: 22,
-                      color: context.enclavd.textSecondary,
-                    ),
-                    tooltip: 'Notifications',
-                    onPressed: _openNotifications,
-                  ),
-                  if (_notifUnread > 0)
-                    Positioned(
-                      top: 2,
-                      right: 2,
-                      child: Container(
-                        height: 16, // h-4 w-4
-                        constraints: const BoxConstraints(minWidth: 16),
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFEF4444), // bg-red-500
-                          borderRadius: BorderRadius.all(Radius.circular(999)),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          _notifUnread > 99 ? '99+' : '$_notifUnread',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10, // text-[11px] at h-4
-                            height: 1,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            // Paper-plane messages link (red unread badge, 99+ capped).
-            if (AppConfig.enableChat) ...[
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  IconButton(
-                    icon: FaIcon(
-                      FontAwesomeIcons.solidPaperPlane,
-                      size: 22,
-                      color: context.enclavd.textSecondary,
-                    ),
-                    tooltip: 'Messages',
-                    onPressed: _openMessages,
-                  ),
-                  if (_unreadMessages > 0)
-                    Positioned(
-                      top: 2,
-                      right: 2,
-                      child: Container(
-                        height: 16, // h-4 w-4
-                        constraints: const BoxConstraints(minWidth: 16),
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFEF4444), // bg-red-500
-                          borderRadius: BorderRadius.all(Radius.circular(999)),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          _unreadMessages > 99 ? '99+' : '$_unreadMessages',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10, // text-[11px] at h-4
-                            height: 1,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
         // The user menu lives in the header now, opened by the leading menu
         // button on every destination.
-        drawer: _services == null
-            ? null
-            : UserMenuDrawer(onSignOut: _logout),
+        drawer: _services == null ? null : UserMenuDrawer(onSignOut: _logout),
         // Tabs switch in place, keeping scroll positions; header, drawer and
         // bottom nav stay common.
         body: Column(
@@ -1107,42 +1227,257 @@ class _FeedScreenState extends State<FeedScreen>
         ),
         // Bottom nav driven by the server's nav rules. The member's avatar is
         // the final destination on the right and opens the profile in place.
-        bottomNavigationBar: AppNavBar(
-          destinations: [
-            for (final tab in tabs)
-              AppNavDestination(icon: _tabIconData(tab), label: tab.text),
-          ],
-          selectedIndex: _navIndex,
-          avatar: me != null
-              ? EnclavdAvatar(
-                  size: 30,
-                  url: me.avatarUrl(AppConfig.apiBaseUrl),
-                  rank: me.banned ? 'Blocked' : me.rank,
-                )
-              : Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: context.enclavd.cardSecondary,
-                  ),
-                  child: Center(
-                    child: FaIcon(
-                      FontAwesomeIcons.solidUser,
-                      size: 14,
-                      color: context.enclavd.textSecondary,
+        bottomNavigationBar: desktop
+            ? null
+            : AppNavBar(
+                destinations: [
+                  for (final tab in tabs)
+                    AppNavDestination(icon: _tabIconData(tab), label: tab.text),
+                ],
+                selectedIndex: _navIndex,
+                avatar: navAvatar,
+                profileLabel: me?.username ?? 'Profile',
+                profileColor: profileRankColor,
+                onProfileTap: () {
+                  if (me != null) _selectProfileTab(tabs);
+                },
+                onDestinationSelected: (index) =>
+                    _selectDestination(tabs, index),
+              ),
+      ),
+    );
+  }
+
+  /// Header actions. Above the shell breakpoint they are collected into a
+  /// single grouped surface at the right of the app bar; below it they stay
+  /// as loose icons, which is what the phone design expects.
+  /// Website-style desktop header: menu + logo on the left, the destination
+  /// links centred on the window, avatar and action cluster on the right.
+  /// The centre block only stays centred when there is room for three equal
+  /// thirds; below that the links follow the logo so they never collide with
+  /// the actions.
+  PreferredSizeWidget _buildDesktopHeader(
+    List<NavLink> tabs,
+    Widget? navAvatar,
+  ) {
+    final palette = context.enclavd;
+    final menu = KeyedSubtree(
+      key: _menuAnchorKey,
+      child: IconButton(
+        key: const ValueKey('header-menu'),
+        icon: FaIcon(
+          FontAwesomeIcons.bars,
+          size: 20,
+          color: palette.textSecondary,
+        ),
+        tooltip: 'Menu',
+        onPressed: _openUserMenu,
+      ),
+    );
+    final links = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < tabs.length; i++)
+          _HeaderNavLink(
+            icon: _tabIconData(tabs[i]),
+            label: tabs[i].text,
+            selected: _navIndex == i,
+            onTap: () => _selectDestination(tabs, i),
+          ),
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (navAvatar != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Semantics(
+              button: true,
+              label: 'Your profile',
+              child: InkWell(
+                onTap: () => _selectProfileTab(tabs),
+                borderRadius: BorderRadius.circular(999),
+                child:
+                    Padding(padding: const EdgeInsets.all(6), child: navAvatar),
+              ),
+            ),
+          ),
+        ..._headerActions(context, true),
+      ],
+    );
+
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(56),
+      child: Material(
+        color: palette.background,
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: 56,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Row(
+                        children: [
+                          menu,
+                          const SizedBox(width: 4),
+                          const BrandLogo(height: 20),
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-          profileLabel: me?.username ?? 'Profile',
-          profileColor: profileRankColor,
-          onProfileTap: () {
-            if (me != null) _selectProfileTab(tabs);
-          },
-          onDestinationSelected: (index) => _selectDestination(tabs, index),
+                    Positioned.fill(
+                      child: Center(child: links),
+                    ),
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: actions,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
+  }
+
+  List<Widget> _headerActions(BuildContext context, bool desktop) {
+    final items = <Widget>[
+      // News link, moved out of the bottom navigation into the header
+      // and ordered before notifications and DMs.
+      if (_showNewsAction)
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            IconButton(
+              key: const ValueKey('header-news'),
+              icon: FaIcon(
+                FontAwesomeIcons.solidNewspaper,
+                size: 21,
+                color: context.enclavd.textSecondary,
+              ),
+              tooltip: 'News',
+              onPressed: _openNews,
+            ),
+            if (_hasNewArticles)
+              Positioned(
+                top: 9,
+                right: 9,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: context.enclavd.background,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      // Bell notifications link (red unread badge, 99+ capped).
+      if (AppConfig.enableNotifications) ...[
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            KeyedSubtree(
+              key: _bellAnchorKey,
+              child: IconButton(
+                icon: FaIcon(
+                  FontAwesomeIcons.solidBell,
+                  size: 22,
+                  color: context.enclavd.textSecondary,
+                ),
+                tooltip: 'Notifications',
+                onPressed: _openNotifications,
+              ),
+            ),
+            if (_notifUnread > 0)
+              Positioned(
+                top: 2,
+                right: 2,
+                child: Container(
+                  height: 16, // h-4 w-4
+                  constraints: const BoxConstraints(minWidth: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEF4444), // bg-red-500
+                    borderRadius: BorderRadius.all(Radius.circular(999)),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _notifUnread > 99 ? '99+' : '$_notifUnread',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10, // text-[11px] at h-4
+                      height: 1,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+      // Paper-plane messages link (red unread badge, 99+ capped).
+      if (AppConfig.enableChat) ...[
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            IconButton(
+              icon: FaIcon(
+                FontAwesomeIcons.solidPaperPlane,
+                size: 22,
+                color: context.enclavd.textSecondary,
+              ),
+              tooltip: 'Messages',
+              onPressed: _openMessages,
+            ),
+            if (_unreadMessages > 0)
+              Positioned(
+                top: 2,
+                right: 2,
+                child: Container(
+                  height: 16, // h-4 w-4
+                  constraints: const BoxConstraints(minWidth: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEF4444), // bg-red-500
+                    borderRadius: BorderRadius.all(Radius.circular(999)),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _unreadMessages > 99 ? '99+' : '$_unreadMessages',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10, // text-[11px] at h-4
+                      height: 1,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    ];
+    if (!desktop) return items;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: _HeaderActionGroup(items: items),
+      ),
+    ];
   }
 
   void _selectDestination(List<NavLink> tabs, int index) {
@@ -1211,12 +1546,210 @@ class _FeedScreenState extends State<FeedScreen>
     }
   }
 
+  // Wide layouts (desktop / tablet) take the site's feed shape: the
+  // website's two side columns flanking a readable, centred feed column.
+  // Tablet shell breakpoint. 768dp is the narrowest common tablet width
+  // (iPad 9.7 in portrait); below it the phone shell is the honest fit.
+  static const double _desktopBreakpoint = 768;
+
+  Future<void> _openDiscoverDrawer() async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Trending',
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, _, __) {
+        final width = MediaQuery.sizeOf(dialogContext).width;
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: Theme.of(dialogContext).scaffoldBackgroundColor,
+            child: SizedBox(
+              width: width.clamp(280.0, 340.0),
+              height: double.infinity,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 6, 4),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Trending',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            icon:
+                                const FaIcon(FontAwesomeIcons.xmark, size: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+                        child: FeedDiscoverRail(
+                          data: _discover,
+                          onOpenProfile: _openProfile,
+                          onOpenHashtag: _openHashtag,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openSuggestionsDrawer() async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Discover',
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, _, __) {
+        final width = MediaQuery.sizeOf(dialogContext).width;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: Theme.of(dialogContext).scaffoldBackgroundColor,
+            child: SizedBox(
+              width: width.clamp(280.0, 340.0),
+              height: double.infinity,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 6, 4),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Discover',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            icon:
+                                const FaIcon(FontAwesomeIcons.xmark, size: 16),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
+                        child: FeedSuggestionsRail(
+                          data: _discover,
+                          suggestions: _suggestions,
+                          busyUserId: _suggestionsBusyId,
+                          onOpenProfile: _openProfile,
+                          onFollowSuggestion: _followSuggestion,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildBody() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = feedColumnLayoutFor(constraints.maxWidth);
+        final showTrending = !layout.hasLeftRail;
+        final wide = layout.hasRightRail;
+        final feed = _buildFeedPane(wide: wide, showTrending: showTrending);
+
+        if (!layout.hasRightRail) {
+          // Phone/tablet-narrow: one capped, centred column. Below the cap
+          // the column simply takes the window width and the feed's own
+          // 12dp pane padding provides the edge inset.
+          return Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(width: layout.feedWidth, child: feed),
+          );
+        }
+
+        final suggestionsRail = FeedSuggestionsRail(
+          data: _discover,
+          suggestions: _suggestions,
+          busyUserId: _suggestionsBusyId,
+          onOpenProfile: _openProfile,
+          onFollowSuggestion: _followSuggestion,
+          compact: layout.railWidth < 260,
+        );
+
+        if (!layout.hasLeftRail) {
+          // Feed + right rail. The 44dp top inset lines the rail's first card
+          // up with the first post, below the Trending toolbar row.
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: layout.pagePadding),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: layout.feedWidth, child: feed),
+                SizedBox(width: layout.gap),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 44),
+                    child: suggestionsRail,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: layout.pagePadding),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: FeedDiscoverRail(
+                  data: _discover,
+                  onOpenProfile: _openProfile,
+                  onOpenHashtag: _openHashtag,
+                ),
+              ),
+              SizedBox(width: layout.gap),
+              SizedBox(width: layout.feedWidth, child: feed),
+              SizedBox(width: layout.gap),
+              Expanded(child: suggestionsRail),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// The scrolling feed itself. On wide layouts the rail carries the
+  /// suggestions, so the horizontal row is dropped there.
+  Widget _buildFeedPane({required bool wide, required bool showTrending}) {
+    final sidePadding = wide ? 4.0 : 12.0;
     if (!_initialLoadDone && _loading) {
       // Skeleton cards while the first page loads, never a bare spinner.
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: sidePadding, vertical: 8),
         children: const [
           PostCardSkeleton(),
           PostCardSkeleton(),
@@ -1249,7 +1782,9 @@ class _FeedScreenState extends State<FeedScreen>
         ],
       );
     }
-    final suggestionsOffset = _suggestions.isNotEmpty ? 1 : 0;
+    final showSuggestions = !wide && _suggestions.isNotEmpty;
+    final headerOffset = showTrending ? 1 : 0;
+    final suggestionsOffset = headerOffset + (showSuggestions ? 1 : 0);
     final feedbackForms = _feedback?.forms ?? const <FeedbackBanner>[];
     final hasCarousel = _showTestBanner || feedbackForms.isNotEmpty;
     final bannerOffset = suggestionsOffset + (hasCarousel ? 1 : 0);
@@ -1258,10 +1793,50 @@ class _FeedScreenState extends State<FeedScreen>
         ListView.builder(
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: EdgeInsets.symmetric(horizontal: sidePadding, vertical: 8),
           itemCount: _posts.length + (_loading ? 1 : 0) + bannerOffset,
           itemBuilder: (context, index) {
-            if (index == 0 && _suggestions.isNotEmpty) {
+            if (index == 0 && showTrending) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 4, 12),
+                child: Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: _openDiscoverDrawer,
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.enclavd.textSecondary,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                          side: BorderSide(color: context.enclavd.border),
+                        ),
+                      ),
+                      icon: const FaIcon(FontAwesomeIcons.fire, size: 13),
+                      label: const Text('Trending'),
+                    ),
+                    const Spacer(),
+                    if (!wide)
+                      TextButton.icon(
+                        onPressed: _openSuggestionsDrawer,
+                        style: TextButton.styleFrom(
+                          foregroundColor: context.enclavd.textSecondary,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            side: BorderSide(color: context.enclavd.border),
+                          ),
+                        ),
+                        icon: const FaIcon(FontAwesomeIcons.solidCompass,
+                            size: 13),
+                        label: const Text('Discover'),
+                      ),
+                  ],
+                ),
+              );
+            }
+            if (index == headerOffset && showSuggestions) {
               return SuggestionRow(
                 users: _suggestions,
                 busyUserId: _suggestionsBusyId,
@@ -1489,6 +2064,107 @@ class _MaintenanceBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Groups the header's icon buttons into one surface on desktop widths, so
+/// the news / notifications / messages cluster reads as a toolbar instead
+/// of three loose glyphs pinned to the edge.
+class _HeaderActionGroup extends StatelessWidget {
+  const _HeaderActionGroup({required this.items});
+
+  final List<Widget> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    final children = <Widget>[];
+    for (var i = 0; i < items.length; i++) {
+      if (i > 0) {
+        children.add(
+          Container(width: 1, height: 18, color: palette.divider),
+        );
+      }
+      children.add(items[i]);
+    }
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.border),
+      ),
+      // Tighten the buttons inside the group so the cluster stays compact
+      // enough to leave the header nav its room on small desktop widths.
+      child: IconButtonTheme(
+        data: const IconButtonThemeData(
+          style: ButtonStyle(
+            minimumSize: WidgetStatePropertyAll(Size(38, 40)),
+            padding: WidgetStatePropertyAll(EdgeInsets.zero),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
+    );
+  }
+}
+
+/// One destination in the desktop header: a text link with a bottom accent
+/// when selected, mirroring the website's top navigation.
+class _HeaderNavLink extends StatelessWidget {
+  const _HeaderNavLink({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final FaIconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.enclavd;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 56,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? palette.link : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FaIcon(
+              icon,
+              size: 12,
+              color: selected ? palette.link : palette.textSecondary,
+            ),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? palette.textPrimary : palette.textSecondary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

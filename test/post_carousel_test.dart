@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:enclavd/api/feed_service.dart';
@@ -42,16 +43,21 @@ Future<void> _pump(WidgetTester tester, Post post) async {
 
 /// Advances a PageView without pumpAndSettle (the image shimmer animates
 /// forever, so settle would time out).
-Future<void> _swipe(WidgetTester tester, Finder target, double dx) async {
-  await tester.fling(target, Offset(dx, 0), 900);
+Future<void> _swipe(
+  WidgetTester tester,
+  Finder target,
+  double dx, {
+  PointerDeviceKind deviceKind = PointerDeviceKind.touch,
+}) async {
+  await tester.fling(target, Offset(dx, 0), 900, deviceKind: deviceKind);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
   await tester.pump(const Duration(milliseconds: 350));
 }
 
 Color _dotColor(WidgetTester tester, int index) {
-  final container = tester
-      .widget<Container>(find.byKey(ValueKey('carousel-dot-$index')));
+  final container =
+      tester.widget<Container>(find.byKey(ValueKey('carousel-dot-$index')));
   return (container.decoration! as BoxDecoration).color!;
 }
 
@@ -157,6 +163,25 @@ void main() {
           EnclavdPalette.dark.textSecondary.withValues(alpha: 0.35));
     });
 
+    testWidgets('a mouse drag swipes the carousel', (tester) async {
+      await _pump(tester, _post(images: ['a.jpg', 'b.jpg', 'c.jpg']));
+
+      await _swipe(
+        tester,
+        find.byType(PageView),
+        -400,
+        deviceKind: PointerDeviceKind.mouse,
+      );
+
+      expect(
+        _dotColor(tester, 1),
+        EnclavdPalette.dark.link,
+        reason: 'desktop mouse drags must advance the pager',
+      );
+      expect(_dotColor(tester, 0),
+          EnclavdPalette.dark.textSecondary.withValues(alpha: 0.35));
+    });
+
     testWidgets('tapping a dot jumps to that slide', (tester) async {
       await _pump(tester, _post(images: ['a.jpg', 'b.jpg', 'c.jpg']));
 
@@ -181,6 +206,28 @@ void main() {
 
       expect(find.text('2/3'), findsOneWidget,
           reason: 'the viewer opens on the swiped-to slide');
+    });
+
+    testWidgets('a mouse drag swipes the fullscreen viewer', (tester) async {
+      await _pump(tester, _post(images: ['a.jpg', 'b.jpg', 'c.jpg']));
+
+      await tester.tap(find.byType(PostCarousel));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('1/3'), findsOneWidget);
+
+      await _swipe(
+        tester,
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(PageView),
+        ),
+        -400,
+        deviceKind: PointerDeviceKind.mouse,
+      );
+
+      expect(find.text('2/3'), findsOneWidget,
+          reason: 'desktop mouse drags must page the fullscreen viewer too');
     });
 
     testWidgets('a single image viewer keeps its chrome-free look',

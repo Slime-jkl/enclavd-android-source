@@ -5,6 +5,7 @@ import '../api/feedback_service.dart';
 import '../theme/enclavd_theme.dart';
 import 'ui/app_button.dart';
 import 'ui/app_surface.dart';
+import 'ui/mouse_swipe_scroll_behavior.dart';
 
 /// One-at-a-time alert/feedback carousel for the top of the feed. The
 /// personality-test alert leads when the viewer still needs it; the rest
@@ -167,15 +168,18 @@ class _FeedbackCarouselState extends State<FeedbackCarousel> {
           ),
           SizedBox(
             height: 228,
-            child: PageView.builder(
-              key: const Key('feedback-carousel'),
-              controller: _controller,
-              itemCount: slides.length,
-              physics: _slideCount > 1
-                  ? const PageScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
-              onPageChanged: (page) => setState(() => _page = page),
-              itemBuilder: (context, index) => slides[index],
+            child: ScrollConfiguration(
+              behavior: const MouseSwipeScrollBehavior(),
+              child: PageView.builder(
+                key: const Key('feedback-carousel'),
+                controller: _controller,
+                itemCount: slides.length,
+                physics: _slideCount > 1
+                    ? const PageScrollPhysics()
+                    : const NeverScrollableScrollPhysics(),
+                onPageChanged: (page) => setState(() => _page = page),
+                itemBuilder: (context, index) => slides[index],
+              ),
             ),
           ),
         ],

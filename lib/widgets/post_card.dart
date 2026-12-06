@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -36,6 +37,7 @@ import 'ui/app_button.dart';
 import 'ui/app_motion.dart';
 import 'ui/app_sheet.dart';
 import 'ui/app_surface.dart';
+import 'ui/mouse_swipe_scroll_behavior.dart';
 
 class PostCard extends StatefulWidget {
   const PostCard({
@@ -46,11 +48,16 @@ class PostCard extends StatefulWidget {
     this.onEditPost,
     this.onDeletePost,
     this.onPostUpdated,
+    this.cropMedia = true,
   });
 
   final Post post;
   final String apiBaseUrl;
   final SocialService social;
+
+  /// Feed cards fill the column and centre-crop tall images. The post detail
+  /// screen turns this off so the opened post shows the whole photo.
+  final bool cropMedia;
 
   /// Shows an Edit/Delete menu on the viewer's own posts.
   final void Function(Post post)? onEditPost;
@@ -625,6 +632,7 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
                             PostCarousel(
                               post: widget.post,
                               apiBaseUrl: widget.apiBaseUrl,
+                              cropMedia: widget.cropMedia,
                             ),
                           ],
                         ],
@@ -1130,21 +1138,22 @@ class PostContentState extends State<PostContent> {
   }
 }
 
-/// Probe an image's aspect ratio with a tiny 128px decode, one shot. The
-/// listener detaches as soon as the ratio is known, so the only frame left
-/// alive is the display decode.
+/// Probe an image's dimensions with a capped decode, one shot. The listener
+/// detaches as soon as the size is known, so the only frame left alive is the
+/// display decode. 1024px is enough to distinguish a full-width upload from a
+/// low-resolution one on our widest feed column.
 class _AspectProbe extends StatefulWidget {
   const _AspectProbe({required this.url, required this.builder});
 
   final String url;
-  final Widget Function(BuildContext context, double? aspect) builder;
+  final Widget Function(BuildContext context, Size? size) builder;
 
   @override
   State<_AspectProbe> createState() => _AspectProbeState();
 }
 
 class _AspectProbeState extends State<_AspectProbe> {
-  double? _aspect;
+  Size? _size;
   ImageStream? _stream;
   bool _probeStarted = false;
 
@@ -1153,8 +1162,11 @@ class _AspectProbeState extends State<_AspectProbe> {
       // Probe decode was only for the aspect ratio; detach immediately.
       _stream?.removeListener(_probeListener);
       _stream = null;
-      if (!mounted || _aspect != null) return;
-      setState(() => _aspect = info.image.width / info.image.height);
+      if (!mounted || _size != null) return;
+      setState(() => _size = Size(
+            info.image.width.toDouble(),
+            info.image.height.toDouble(),
+          ));
     },
     // Probe failures fall through to EnclavdImage's errorBuilder.
     onError: (_, __) {
@@ -1170,7 +1182,7 @@ class _AspectProbeState extends State<_AspectProbe> {
     if (oldWidget.url == widget.url) return;
     _stream?.removeListener(_probeListener);
     _stream = null;
-    _aspect = null;
+    _size = null;
     _probeStarted = false;
     _ensureProbe();
   }
@@ -1185,7 +1197,7 @@ class _AspectProbeState extends State<_AspectProbe> {
     if (_probeStarted) return;
     _probeStarted = true;
     final provider = ResizeImage.resizeIfNeeded(
-      128,
+      1024,
       null,
       CachedNetworkImageProvider(widget.url),
     );
@@ -1197,16 +1209,61 @@ class _AspectProbeState extends State<_AspectProbe> {
   @override
   Widget build(BuildContext context) {
     _ensureProbe();
-    return widget.builder(context, _aspect);
+    return widget.builder(context, _size);
   }
 }
 
-/// Post image, capped at half the viewport height; tap -> fullscreen viewer.
+/// Display box for a post image. In the feed ([cropToWidth]) the frame is
+/// always as wide as the card ([contentWidth]) and at most 65% of the viewport
+/// tall: width-first sizing keeps images from shrinking into a narrow strip
+/// inside a wide column, and a portrait shot is centre-cropped by
+/// [BoxFit.cover] instead of being letterboxed down to a thumbnail. Landscape
+/// shots that fit under the cap are not cropped, and a post still fits on
+/// screen. With [cropToWidth] off (post detail) the whole photo is kept and
+/// only shrunk when the viewport cannot fit its full height.
+@visibleForTesting
+Size postImageDisplaySize({
+  required double contentWidth,
+  required Size? naturalSize,
+  required double viewportHeight,
+  bool cropToWidth = true,
+}) {
+  if (naturalSize == null ||
+      naturalSize.width <= 0 ||
+      naturalSize.height <= 0) {
+    return Size(contentWidth, 180);
+  }
+  final aspect = naturalSize.width / naturalSize.height;
+  final maxHeight = math.max(120.0, viewportHeight * 0.65);
+  if (cropToWidth) {
+    final height = math.min(contentWidth / aspect, maxHeight);
+    return Size(contentWidth, height);
+  }
+  // The detail view shows the whole photo: shrink both axes when the
+  // viewport cannot fit its full height.
+  var displayWidth = math.min(contentWidth, naturalSize.width);
+  var height = displayWidth / aspect;
+  if (height > maxHeight) {
+    height = maxHeight;
+    displayWidth = maxHeight * aspect;
+  }
+  return Size(displayWidth, height);
+}
+
+/// Post image, filling the card width in the feed and capped at 65% of the
+/// viewport height; tap -> fullscreen viewer. On the detail screen the whole
+/// photo is contained instead of cropped.
 class PostImage extends StatefulWidget {
-  const PostImage({super.key, required this.post, required this.apiBaseUrl});
+  const PostImage({
+    super.key,
+    required this.post,
+    required this.apiBaseUrl,
+    this.cropMedia = true,
+  });
 
   final Post post;
   final String apiBaseUrl;
+  final bool cropMedia;
 
   @override
   State<PostImage> createState() => PostImageState();
@@ -1221,14 +1278,14 @@ class PostImageState extends State<PostImage> {
     return Center(
       child: _AspectProbe(
         url: _url,
-        builder: (context, aspect) => LayoutBuilder(
+        builder: (context, size) => LayoutBuilder(
           builder: (context, constraints) {
-            final contentWidth = constraints.maxWidth;
-            // Cap at 50vh like the site's max-h-[50vh].
-            final maxHeight = MediaQuery.sizeOf(context).height * 0.5;
-            final height = aspect == null
-                ? 180.0 // probing: shimmer at a sane default
-                : math.min(contentWidth / aspect, maxHeight);
+            final box = postImageDisplaySize(
+              contentWidth: constraints.maxWidth,
+              naturalSize: size,
+              viewportHeight: MediaQuery.sizeOf(context).height,
+              cropToWidth: widget.cropMedia,
+            );
             return GestureDetector(
               onTap: () => showPostImageViewer(context, [_url]),
               // Long-press saves to the gallery; tap opens the fullscreen viewer.
@@ -1238,9 +1295,9 @@ class PostImageState extends State<PostImage> {
                 children: [
                   EnclavdImage(
                     _url,
-                    width: contentWidth,
-                    height: height,
-                    fit: BoxFit.contain,
+                    width: box.width,
+                    height: box.height,
+                    fit: widget.cropMedia ? BoxFit.cover : BoxFit.contain,
                     errorAsset: 'assets/images/no-image.jpg',
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -1259,10 +1316,16 @@ class PostImageState extends State<PostImage> {
 /// from before the carousel) renders through [PostImage] unchanged, so the
 /// single-image card keeps its exact layout.
 class PostCarousel extends StatefulWidget {
-  const PostCarousel({super.key, required this.post, required this.apiBaseUrl});
+  const PostCarousel({
+    super.key,
+    required this.post,
+    required this.apiBaseUrl,
+    this.cropMedia = true,
+  });
 
   final Post post;
   final String apiBaseUrl;
+  final bool cropMedia;
 
   @override
   State<PostCarousel> createState() => _PostCarouselState();
@@ -1282,7 +1345,11 @@ class _PostCarouselState extends State<PostCarousel> {
   Widget build(BuildContext context) {
     final slides = widget.post.galleryImages;
     if (slides.length <= 1) {
-      return PostImage(post: widget.post, apiBaseUrl: widget.apiBaseUrl);
+      return PostImage(
+        post: widget.post,
+        apiBaseUrl: widget.apiBaseUrl,
+        cropMedia: widget.cropMedia,
+      );
     }
 
     final urls = [
@@ -1293,21 +1360,22 @@ class _PostCarouselState extends State<PostCarousel> {
     return Center(
       child: _AspectProbe(
         // The frame follows the lead image's ratio, so swiping never
-        // resizes the card; other slides letterbox inside it.
+        // resizes the card; other slides crop to fit the same frame.
         url: urls.first,
-        builder: (context, aspect) => LayoutBuilder(
+        builder: (context, size) => LayoutBuilder(
           builder: (context, constraints) {
-            final contentWidth = constraints.maxWidth;
-            final maxHeight = MediaQuery.sizeOf(context).height * 0.5;
-            final height = aspect == null
-                ? 180.0
-                : math.min(contentWidth / aspect, maxHeight);
+            final box = postImageDisplaySize(
+              contentWidth: constraints.maxWidth,
+              naturalSize: size,
+              viewportHeight: MediaQuery.sizeOf(context).height,
+              cropToWidth: widget.cropMedia,
+            );
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: contentWidth,
-                  height: height,
+                  width: box.width,
+                  height: box.height,
                   child: GestureDetector(
                     onTap: () => showPostImageViewer(
                       context,
@@ -1319,22 +1387,27 @@ class _PostCarouselState extends State<PostCarousel> {
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        PageView.builder(
-                          controller: _controller,
-                          itemCount: urls.length,
-                          // Build the neighbouring slides ahead of the swipe
-                          // so their images start downloading while the
-                          // current slide is still on screen. The skeleton
-                          // fills any slide that has not decoded yet.
-                          allowImplicitScrolling: true,
-                          onPageChanged: (i) => setState(() => _index = i),
-                          itemBuilder: (context, i) => EnclavdImage(
-                            urls[i],
-                            width: contentWidth,
-                            height: height,
-                            fit: BoxFit.contain,
-                            errorAsset: 'assets/images/no-image.jpg',
-                            borderRadius: BorderRadius.circular(10),
+                        ScrollConfiguration(
+                          behavior: const MouseSwipeScrollBehavior(),
+                          child: PageView.builder(
+                            controller: _controller,
+                            itemCount: urls.length,
+                            // Build the neighbouring slides ahead of the swipe
+                            // so their images start downloading while the
+                            // current slide is still on screen. The skeleton
+                            // fills any slide that has not decoded yet.
+                            allowImplicitScrolling: true,
+                            onPageChanged: (i) => setState(() => _index = i),
+                            itemBuilder: (context, i) => EnclavdImage(
+                              urls[i],
+                              width: box.width,
+                              height: box.height,
+                              fit: widget.cropMedia
+                                  ? BoxFit.cover
+                                  : BoxFit.contain,
+                              errorAsset: 'assets/images/no-image.jpg',
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
                         ),
                         const _ExpandHint(),
@@ -1461,10 +1534,75 @@ class _ImageViewerState extends State<_ImageViewer> {
   late final PageController _controller = PageController(
     initialPage: widget.initialIndex,
   );
+  final TransformationController _transform = TransformationController();
   late int _index = widget.initialIndex;
+  bool _zoomed = false;
+
+  // The zoomable child wins the gesture arena against the pager for mouse
+  // drags even when panning is disabled, so desktop swipes are driven from
+  // the raw pointer stream instead.
+  int? _mousePointer;
+  Offset _mouseStart = Offset.zero;
+  double _mouseDx = 0;
+  double _mouseDy = 0;
+
+  void _onViewerPointerDown(PointerDownEvent event) {
+    if (_zoomed ||
+        event.kind != PointerDeviceKind.mouse ||
+        (event.buttons & kPrimaryButton) == 0) {
+      return;
+    }
+    _mousePointer = event.pointer;
+    _mouseStart = event.position;
+    _mouseDx = 0;
+    _mouseDy = 0;
+  }
+
+  void _onViewerPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _mousePointer) return;
+    _mouseDx = event.position.dx - _mouseStart.dx;
+    _mouseDy = event.position.dy - _mouseStart.dy;
+  }
+
+  void _onViewerPointerUp(PointerUpEvent event) {
+    if (event.pointer != _mousePointer) return;
+    _mousePointer = null;
+    if (_zoomed || widget.urls.length < 2) return;
+    final horizontal = _mouseDx.abs() > 48 && _mouseDx.abs() > _mouseDy.abs();
+    if (!horizontal) return;
+    _pageBy(_mouseDx < 0 ? 1 : -1);
+  }
+
+  void _pageBy(int delta) {
+    final target = (_index + delta).clamp(0, widget.urls.length - 1);
+    if (target == _index) return;
+    _controller.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _transform.addListener(_onTransformChanged);
+  }
+
+  void _onTransformChanged() {
+    // At 1x the viewer must belong to the pager, otherwise the zoomable
+    // child eats every horizontal drag and slides can never be swiped.
+    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed != _zoomed) {
+      setState(() => _zoomed = zoomed);
+    }
+  }
 
   @override
   void dispose() {
+    _transform
+      ..removeListener(_onTransformChanged)
+      ..dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1477,21 +1615,32 @@ class _ImageViewerState extends State<_ImageViewer> {
         Positioned.fill(
           child: GestureDetector(
             onTap: () => Navigator.of(context).pop(),
-            child: PageView.builder(
-              controller: _controller,
-              itemCount: urls.length,
-              allowImplicitScrolling: true,
-              onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (context, i) => InteractiveViewer(
-                maxScale: 5,
-                // Same shimmer contract as the card: swiping the fullscreen
-                // pager must hold a skeleton, not a blank page, until the
-                // slide decodes.
-                child: SizedBox.expand(
-                  child: EnclavdImage(
-                    urls[i],
-                    fit: BoxFit.contain,
-                    errorAsset: 'assets/images/no-image.jpg',
+            child: Listener(
+              onPointerDown: _onViewerPointerDown,
+              onPointerMove: _onViewerPointerMove,
+              onPointerUp: _onViewerPointerUp,
+              onPointerCancel: (_) => _mousePointer = null,
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: urls.length,
+                allowImplicitScrolling: true,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, i) => InteractiveViewer(
+                  maxScale: 5,
+                  transformationController: _transform,
+                  // While zoomed the drag pans the photo; at 1x panning is
+                  // off so the pager (touch) or the raw-pointer handler
+                  // above (mouse) can change slides instead.
+                  panEnabled: _zoomed,
+                  // Same shimmer contract as the card: swiping the fullscreen
+                  // pager must hold a skeleton, not a blank page, until the
+                  // slide decodes.
+                  child: SizedBox.expand(
+                    child: EnclavdImage(
+                      urls[i],
+                      fit: BoxFit.contain,
+                      errorAsset: 'assets/images/no-image.jpg',
+                    ),
                   ),
                 ),
               ),
@@ -2016,6 +2165,10 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
   bool _playing = false;
   WebViewController? _controller;
 
+  /// Windows has no webview_flutter implementation; the player there is an
+  /// Edge WebView2 instance from flutter_inappwebview instead.
+  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+
   WebViewController _ensureController() {
     final existing = _controller;
     if (existing != null) return existing;
@@ -2044,6 +2197,37 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
     return controller;
   }
 
+  Widget _windowsPlayer() {
+    return InAppWebView(
+      initialUrlRequest: URLRequest(
+        url: WebUri(
+          'https://www.youtube-nocookie.com/embed/${widget.videoId}'
+          '?playsinline=1&rel=0&autoplay=1',
+        ),
+      ),
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: true,
+        mediaPlaybackRequiresUserGesture: false,
+        supportZoom: false,
+        disableContextMenu: true,
+        transparentBackground: false,
+      ),
+      shouldOverrideUrlLoading: (controller, action) async {
+        final uri = action.request.url;
+        if (uri == null) return NavigationActionPolicy.ALLOW;
+        final url = uri.toString();
+        if (url.contains('youtube-nocookie.com/embed/') ||
+            url.contains('youtube.com/embed/')) {
+          return NavigationActionPolicy.ALLOW;
+        }
+        if (url.contains('youtube.com') || url.contains('youtu.be')) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+        return NavigationActionPolicy.CANCEL;
+      },
+    );
+  }
+
   NavigationDecision _onNavigationRequest(NavigationRequest request) {
     final url = request.url.toString();
     if (url.contains('youtube-nocookie.com/embed/') ||
@@ -2060,7 +2244,7 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
   }
 
   void _play() {
-    _ensureController();
+    if (!_isWindows) _ensureController();
     setState(() => _playing = true);
   }
 
@@ -2094,7 +2278,11 @@ class _YouTubeEmbedState extends State<_YouTubeEmbed> {
             fit: StackFit.expand,
             children: [
               // Player stays mounted when collapsed; the thumbnail covers it.
-              if (_controller != null) WebViewWidget(controller: _controller!),
+              if (_isWindows)
+                if (_playing)
+                  _windowsPlayer()
+                else if (_controller != null)
+                  WebViewWidget(controller: _controller!),
               if (!_playing)
                 // Resting state: thumbnail + scrim + red play button.
                 GestureDetector(

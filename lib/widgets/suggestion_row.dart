@@ -153,7 +153,7 @@ class _FollowChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: double.infinity,
-      height: 24,
+      height: 20,
       child: TextButton(
         onPressed: busy ? null : onPressed,
         style: TextButton.styleFrom(
@@ -164,11 +164,11 @@ class _FollowChip extends StatelessWidget {
           disabledBackgroundColor:
               context.enclavd.primaryButton.withValues(alpha: 0.6),
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          minimumSize: const Size(0, 24),
+          minimumSize: const Size(0, 20),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(7),
           ),
-          textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
         ),
         child: busy
             ? SizedBox(

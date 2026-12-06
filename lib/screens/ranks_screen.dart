@@ -6,6 +6,7 @@ import '../api/ranks_service.dart';
 import '../main.dart';
 import '../services/analytics_service.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../widgets/error_view.dart';
 import '../widgets/rank_badge.dart';
 import '../widgets/ui/app_button.dart';
@@ -106,7 +107,7 @@ class _RanksScreenState extends State<RanksScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Ranks')),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(child: DesktopFrame(maxWidth: 780, child: _buildBody())),
     );
   }
 

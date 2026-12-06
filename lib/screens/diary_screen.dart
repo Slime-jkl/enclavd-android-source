@@ -5,6 +5,7 @@ import '../api/diary_service.dart';
 import '../main.dart';
 import '../services/analytics_service.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../utils/user_facing_errors.dart';
 import '../widgets/error_view.dart';
 import '../widgets/shimmer.dart';
@@ -171,7 +172,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
           ],
         ),
       ),
-      body: _buildBody(),
+      body: DesktopFrame(maxWidth: 820, child: _buildBody()),
     );
   }
 

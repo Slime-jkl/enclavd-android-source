@@ -54,6 +54,9 @@ class _LoginScreenState extends State<LoginScreen> {
   RateLimitState? _rl;
   DateTime? _rlUntil; // cooldown or IP-lock end
   Timer? _rlTimer;
+  // True while a rate-limit refresh is in flight after the countdown ends,
+  // so the button cannot re-enable a beat before the server agrees.
+  bool _rlChecking = false;
 
   @override
   void initState() {
@@ -84,11 +87,17 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _initRateLimit() async {
-    final (_, config) = await _services();
-    // The public config carries the site's seasonal wordmark; without this
-    // a cold start straight to login would only ever show the bundled mark.
-    unawaited(_loadBranding(config));
-    await _loadRateState(config);
+    try {
+      final (_, config) = await _services();
+      // The public config carries the site's seasonal wordmark; without this
+      // a cold start straight to login would only ever show the bundled mark.
+      unawaited(_loadBranding(config));
+      await _loadRateState(config);
+    } catch (_) {
+      // Never leave the form stuck behind a failed state refresh.
+    } finally {
+      if (mounted && _rlChecking) setState(() => _rlChecking = false);
+    }
   }
 
   Future<void> _loadBranding(SiteConfigService config) async {
@@ -105,11 +114,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _rl = state;
-        // Rate-limited states replace the server's static flash with a
-        // live countdown; non-rate failures keep their banner.
-        if (state.waitSeconds > 0 || state.blocked == true) {
-          _error = null;
-        }
+        // Keep the last failure reason: the countdown explains *when* the
+        // next attempt is allowed, not *why* the last one failed.
         _syncCountdown(state);
       });
     } catch (_) {
@@ -139,8 +145,12 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     _rlTimer?.cancel();
     _rlTimer = null;
-    setState(() => _rlUntil = null);
-    // The lock may still be active server-side; re-check before enabling.
+    setState(() {
+      _rlUntil = null;
+      // The server may still hold the cooldown for another beat; keep the
+      // button disabled until the re-check comes back.
+      _rlChecking = true;
+    });
     _initRateLimit();
   }
 
@@ -228,6 +238,17 @@ class _LoginScreenState extends State<LoginScreen> {
     await NotificationTaps.resolvePending();
   }
 
+  /// The last failure, minus any countdown sentence the server appended to
+  /// it — the live countdown below carries that, and duplicating it with a
+  /// different number looks broken.
+  String? _failureReason() {
+    final raw = _error?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final cut = raw.indexOf(RegExp(r'Please wait|Your IP has been blocked'));
+    if (cut <= 0) return raw;
+    return raw.substring(0, cut).trim();
+  }
+
   String? _rateLimitMessage() {
     final until = _rlUntil;
     if (until == null) return null;
@@ -247,12 +268,15 @@ class _LoginScreenState extends State<LoginScreen> {
     final rateMessage = _rateLimitMessage();
     final captchaNeeded = _rl?.captchaRequired ?? false;
 
-    // A rate-limit countdown is the live, authoritative message and replaces
-    // the server's frozen flash copy; otherwise the last failure shows.
-    final notice = rateMessage ?? _error;
+    // Show the failure reason AND the live countdown together: the countdown
+    // says when the next try is allowed, the reason says what to fix.
+    final notice = [
+      if (_failureReason() != null) _failureReason()!,
+      if (rateMessage != null) rateMessage,
+    ].join('\n');
     final noticeTone =
         rateMessage != null ? AuthNoticeTone.warning : AuthNoticeTone.error;
-    final canSubmit = !_busy && rateMessage == null;
+    final canSubmit = !_busy && rateMessage == null && !_rlChecking;
 
     return AuthScaffold(
       title: 'Welcome back',
@@ -269,7 +293,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 duration: AppMotion.fast,
                 switchInCurve: AppMotion.enter,
                 switchOutCurve: AppMotion.exit,
-                child: notice == null
+                child: notice.isEmpty
                     ? const SizedBox.shrink(key: ValueKey('notice-empty'))
                     : Padding(
                         key: ValueKey(
@@ -335,14 +359,29 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(width: 9),
                           Expanded(
-                            child: Text(
-                              _rl?.captchaQuestion ?? 'Security question',
-                              style: TextStyle(
-                                color: palette.warning,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                height: 1.35,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _rl?.captchaQuestion ?? 'Security question',
+                                  style: TextStyle(
+                                    color: palette.warning,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Answer this to finish signing in.',
+                                  style: TextStyle(
+                                    color:
+                                        palette.warning.withValues(alpha: 0.75),
+                                    fontSize: 11.5,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],

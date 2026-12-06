@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/daily_quote_service.dart';
 import '../services/daily_quote_widget.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../widgets/quote_widget_preview.dart';
 import 'quote_help_screen.dart';
 
@@ -93,79 +94,82 @@ class _QuoteSettingsScreenState extends State<QuoteSettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Quote of the day')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Material(
-              color: context.enclavd.card,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: context.enclavd.border),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                leading: FaIcon(FontAwesomeIcons.circleQuestion,
-                    color: context.enclavd.link, size: 18),
-                title: const Text('How daily quotes work?'),
-                trailing:
-                    Icon(Icons.chevron_right, color: context.enclavd.border),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const QuoteHelpScreen(),
+        child: DesktopFrame(
+          maxWidth: 760,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Material(
+                color: context.enclavd.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: context.enclavd.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: FaIcon(FontAwesomeIcons.circleQuestion,
+                      color: context.enclavd.link, size: 18),
+                  title: const Text('How daily quotes work?'),
+                  trailing:
+                      Icon(Icons.chevron_right, color: context.enclavd.border),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const QuoteHelpScreen(),
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
-            const _SectionLabel('Widget Preview'),
-            const SizedBox(height: 6),
-            _preview(),
-            const SizedBox(height: 18),
-            const _SectionLabel('Daily quote'),
-            const SizedBox(height: 6),
-            _toggleRow(
-              loading: _dailyQuoteEnabled == null,
-              value: _dailyQuoteEnabled ?? true,
-              onChanged: _toggleDailyQuote,
-              icon: FontAwesomeIcons.quoteLeft,
-              title: 'Daily quote',
-              subtitle: 'Today\u2019s quote on your home screen, plus a '
-                  'notification at a random time when no widget is added',
-            ),
-            const SizedBox(height: 10),
-            const _SectionLabel('Widget'),
-            const SizedBox(height: 6),
-            _toggleRow(
-              loading: _widgetShowTags == null,
-              value: _widgetShowTags ?? true,
-              onChanged: _toggleWidgetShowTags,
-              icon: FontAwesomeIcons.tags,
-              title: 'Show tags',
-              subtitle: 'Display the quote\u2019s tags on the widget',
-            ),
-            const SizedBox(height: 10),
-            _toggleRow(
-              loading: _widgetFollowSystem == null,
-              value: _widgetFollowSystem ?? true,
-              onChanged: _toggleWidgetFollowSystem,
-              icon: FontAwesomeIcons.moon,
-              title: 'Follow system theme',
-              subtitle: 'Match your phone\u2019s light/dark mode',
-            ),
-            const SizedBox(height: 10),
-            _toggleRow(
-              loading: _widgetLight == null,
-              value: _widgetLight ?? false,
-              // Light/dark only matters when not following the system theme.
-              enabled: _widgetFollowSystem == false,
-              onChanged: _toggleWidgetLight,
-              icon: FontAwesomeIcons.sun,
-              title: 'Light variant',
-              subtitle: (_widgetFollowSystem ?? true)
-                  ? 'Turn off \u2018Follow system theme\u2019 to choose'
-                  : 'Light card instead of the dark one',
-            ),
-          ],
+              const SizedBox(height: 18),
+              const _SectionLabel('Widget Preview'),
+              const SizedBox(height: 6),
+              _preview(),
+              const SizedBox(height: 18),
+              const _SectionLabel('Daily quote'),
+              const SizedBox(height: 6),
+              _toggleRow(
+                loading: _dailyQuoteEnabled == null,
+                value: _dailyQuoteEnabled ?? true,
+                onChanged: _toggleDailyQuote,
+                icon: FontAwesomeIcons.quoteLeft,
+                title: 'Daily quote',
+                subtitle: 'Today\u2019s quote on your home screen, plus a '
+                    'notification at a random time when no widget is added',
+              ),
+              const SizedBox(height: 10),
+              const _SectionLabel('Widget'),
+              const SizedBox(height: 6),
+              _toggleRow(
+                loading: _widgetShowTags == null,
+                value: _widgetShowTags ?? true,
+                onChanged: _toggleWidgetShowTags,
+                icon: FontAwesomeIcons.tags,
+                title: 'Show tags',
+                subtitle: 'Display the quote\u2019s tags on the widget',
+              ),
+              const SizedBox(height: 10),
+              _toggleRow(
+                loading: _widgetFollowSystem == null,
+                value: _widgetFollowSystem ?? true,
+                onChanged: _toggleWidgetFollowSystem,
+                icon: FontAwesomeIcons.moon,
+                title: 'Follow system theme',
+                subtitle: 'Match your phone\u2019s light/dark mode',
+              ),
+              const SizedBox(height: 10),
+              _toggleRow(
+                loading: _widgetLight == null,
+                value: _widgetLight ?? false,
+                // Light/dark only matters when not following the system theme.
+                enabled: _widgetFollowSystem == false,
+                onChanged: _toggleWidgetLight,
+                icon: FontAwesomeIcons.sun,
+                title: 'Light variant',
+                subtitle: (_widgetFollowSystem ?? true)
+                    ? 'Turn off \u2018Follow system theme\u2019 to choose'
+                    : 'Light card instead of the dark one',
+              ),
+            ],
+          ),
         ),
       ),
     );

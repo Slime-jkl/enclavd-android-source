@@ -30,10 +30,15 @@ class NotificationsScreen extends StatefulWidget {
     super.key,
     required this.notifications,
     required this.realtime,
+    this.embedded = false,
   });
 
   final NotificationsService notifications;
   final RealtimeService realtime;
+
+  /// Desktop popover mode: no Scaffold or app bar, the panel draws its own
+  /// compact header instead of taking over the window.
+  final bool embedded;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -191,6 +196,43 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final palette = context.enclavd;
     final unread = _items?.where((n) => !n.read).length ?? 0;
+    if (widget.embedded) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
+            child: Row(
+              children: [
+                Text(
+                  'Notifications',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (unread > 0) ...[
+                  const SizedBox(width: 8),
+                  _UnreadPill(count: unread),
+                ],
+                const Spacer(),
+                IconButton(
+                  icon: FaIcon(
+                    FontAwesomeIcons.xmark,
+                    size: 14,
+                    color: palette.textSecondary,
+                  ),
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: palette.divider),
+          Expanded(child: _buildBody(palette)),
+        ],
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 52,

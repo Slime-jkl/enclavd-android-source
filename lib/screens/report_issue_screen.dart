@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../api/reports_service.dart';
 import '../main.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../widgets/error_view.dart';
 import 'ticket_detail_screen.dart';
 import '../services/analytics_service.dart';
@@ -153,7 +154,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Report an issue')),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(child: DesktopFrame(maxWidth: 780, child: _buildBody())),
     );
   }
 

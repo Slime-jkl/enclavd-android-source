@@ -14,6 +14,7 @@ import '../api/site_config_service.dart';
 import '../config/app_config.dart';
 import '../main.dart';
 import '../theme/enclavd_theme.dart';
+import '../widgets/ui/desktop_frame.dart';
 import '../utils/post_list.dart';
 import '../widgets/activity_card.dart';
 import '../widgets/enclavd_avatar.dart';
@@ -631,10 +632,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   Widget build(BuildContext context) {
     final profile = _profile;
+    // Desktop keeps the website's proportions: one centred column instead
+    // of a phone-width feed stretched across the window.
     final body = RefreshIndicator(
       onRefresh: _refresh,
       color: context.enclavd.link,
-      child: _buildBody(profile),
+      child: DesktopFrame(maxWidth: 720, child: _buildBody(profile)),
     );
     if (widget.embedded) return body;
     return Scaffold(

@@ -8,6 +8,7 @@ import '../theme/enclavd_theme.dart';
 import '../widgets/error_view.dart';
 import '../widgets/post_card.dart';
 import '../widgets/shimmer.dart';
+import '../widgets/ui/desktop_frame.dart';
 import 'compose_screen.dart';
 import '../services/analytics_service.dart';
 
@@ -145,7 +146,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Post')),
-      body: SafeArea(child: _buildBody()),
+      // Desktop gets the feed's centred column instead of a card stretched
+      // across the whole window.
+      body: SafeArea(
+        child: DesktopFrame(maxWidth: 640, child: _buildBody()),
+      ),
     );
   }
 
@@ -170,6 +175,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           key: ValueKey(post.id),
           post: post,
           apiBaseUrl: AppConfig.apiBaseUrl,
+          // The feed crops tall images to fill the card; an opened post
+          // shows the photo whole.
+          cropMedia: false,
           social: services.social,
           onEditPost: _editPost,
           onDeletePost: _deletePost,
