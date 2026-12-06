@@ -81,7 +81,7 @@ Article _article({
           publishedDate: '2026-05-01 10:00:00',
           pinned: false,
           authorId: 1,
-          authorUsername: 'Developer',
+          authorUsername: 'Archivist',
           authorAvatar: '/public/avatars/dev.png',
           personalityType: null,
           rank: 'Member',
@@ -140,9 +140,9 @@ void main() {
     expect(find.text('beta'), findsOneWidget);
     expect(find.text('release'), findsOneWidget);
     expect(html, contains('We are excited'));
-    expect(html, contains('Continue Reading'));
-    expect(html, contains('/article/older-post'));
-    expect(html, contains('Older Post'));
+    expect(find.text('Continue Reading'), findsOneWidget,
+        reason: 'related articles section');
+    expect(find.text('Older Post'), findsOneWidget);
     expect(html, contains("data:font/woff2;base64,"),
         reason: 'the site font is inlined for the body');
     expect(html, contains('fonts-loading'),

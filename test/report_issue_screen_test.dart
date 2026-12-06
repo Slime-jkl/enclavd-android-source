@@ -70,17 +70,20 @@ void main() {
     expect(find.text('Describe the issue'), findsOneWidget);
     expect(find.text('Submit report'), findsOneWidget);
 
-    // The reports list sits below the fold. Drag from the LEFT MARGIN: a
-    // drag on the textarea is claimed by the text field, so the list never scrolls.
-    await tester.dragFrom(const Offset(8, 400), const Offset(0, -400));
+    // The reports list expands below the form. Jump straight to the bottom
+    // of the list instead of dragging: the scroll view is inset by the
+    // desktop frame, so a drag at the screen edge can miss it, and a drag
+    // over the form is claimed by the text field.
+    final scrollable =
+        tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
     await tester.pump();
+
     expect(find.text('Your reports'), findsOneWidget);
     expect(find.text('OPEN & PENDING'), findsOneWidget,
         reason: 'group headers render uppercase (site parity)');
     expect(find.text('still broken'), findsOneWidget);
     expect(find.text('Open'), findsOneWidget);
-    await tester.dragFrom(const Offset(8, 400), const Offset(0, -300));
-    await tester.pump();
     expect(find.text('CLOSED'), findsOneWidget);
     expect(find.text('fixed'), findsOneWidget);
   });
