@@ -48,6 +48,7 @@ class PostCard extends StatefulWidget {
     this.onEditPost,
     this.onDeletePost,
     this.onPostUpdated,
+    this.onFeedFeedback,
     this.cropMedia = true,
   });
 
@@ -62,6 +63,10 @@ class PostCard extends StatefulWidget {
   /// Shows an Edit/Delete menu on the viewer's own posts.
   final void Function(Post post)? onEditPost;
   final void Function(Post post)? onDeletePost;
+
+  /// Send a negative feed signal for this post (show less / hide).
+  final void Function(String targetType, int targetId, String action)?
+      onFeedFeedback;
 
   /// Fires whenever this card changes the engagement it shows (like, comment,
   /// ignite). The list the card came from owns the post, so it has to take the
@@ -504,6 +509,8 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
       canDelete: post.isOwner && widget.onDeletePost != null,
       canReport: !post.isOwner,
       canBlock: !post.isOwner,
+      canTuneFeed: widget.onFeedFeedback != null,
+      feedReason: post.feedReason,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -526,6 +533,34 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
           snippet: post.content,
         );
         if (sent && mounted) _toast('Report submitted. Thank you.');
+      case PostAction.why:
+        final reason = post.feedReason;
+        if (reason == null) return;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Why this post?'),
+            content: Text(reason),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      case PostAction.muteAuthor:
+        widget.onFeedFeedback?.call('author', post.authorId, 'hide');
+        setState(() => _hiddenByBlock = true);
+        _toast('Muted @${post.username}.');
+      case PostAction.less:
+        widget.onFeedFeedback?.call('post', post.id, 'less');
+        setState(() => _hiddenByBlock = true);
+        _toast('We’ll show you less like this.');
+      case PostAction.hide:
+        widget.onFeedFeedback?.call('post', post.id, 'hide');
+        setState(() => _hiddenByBlock = true);
+        _toast('Post hidden.');
       case PostAction.block:
       case PostAction.unblock:
         final blocks = services?.blocks;

@@ -81,6 +81,26 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
+# Bundle the Microsoft Visual C++ runtime so the app runs on machines without
+# the VC++ redistributable installed. The DLLs come from the Visual Studio
+# redistributable folder (the licensed location for redistribution).
+if(MSVC AND CMAKE_GENERATOR_INSTANCE)
+  file(GLOB _vc_redist_crt_dirs
+    "${CMAKE_GENERATOR_INSTANCE}/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT")
+  if(_vc_redist_crt_dirs)
+    list(SORT _vc_redist_crt_dirs)
+    list(GET _vc_redist_crt_dirs -1 _vc_redist_crt_dir)
+    foreach(_vc_runtime_dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll)
+      if(EXISTS "${_vc_redist_crt_dir}/${_vc_runtime_dll}")
+        install(FILES "${_vc_redist_crt_dir}/${_vc_runtime_dll}"
+          DESTINATION "${CMAKE_INSTALL_PREFIX}"
+          COMPONENT Runtime
+          CONFIGURATIONS Release Profile)
+      endif()
+    endforeach()
+  endif()
+endif()
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 

@@ -17,6 +17,7 @@ Post _post({
   int commentCount = 0,
   bool owner = false,
   String? editedAt,
+  String? feedReason,
 }) =>
     Post.fromJson({
       'id': id,
@@ -25,6 +26,7 @@ Post _post({
       'created_at': '2026-08-20 09:00:00',
       'edited_at': editedAt,
       'feed_score': 1.5,
+      'feed_reason': feedReason,
       'like_count': likeCount,
       'comment_count': commentCount,
       'user_liked': userLiked,
@@ -211,6 +213,56 @@ void main() {
     testWidgets('someone else\'s post has no menu button', (tester) async {
       await pumpOwned(tester, _post(id: 9), onEdit: (_) {}, onDelete: (_) {});
       expect(find.byTooltip('Post options'), findsNothing);
+    });
+
+    testWidgets('feed reason explains the post and mute author reports it', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      final post = _post(
+        id: 42,
+        feedReason: 'You follow this author',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildEnclavdTheme(),
+          home: Scaffold(
+            body: PostCard(
+              post: post,
+              apiBaseUrl: 'https://example.com',
+              social: _FakeSocial(),
+              onFeedFeedback: (targetType, targetId, action) =>
+                  calls.add('$targetType:$targetId:$action'),
+            ),
+          ),
+        ),
+      );
+      await tester.longPress(find.text('hello world'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Why this post?'), findsOneWidget);
+      expect(find.text('Mute @Dev'), findsOneWidget);
+
+      await tester.tap(find.text('Why this post?'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('You follow this author'), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.longPress(find.text('hello world'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.text('Mute @Dev'));
+      await tester.tap(find.text('Mute @Dev'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(calls, ['author:2:hide']);
+      expect(find.text('hello world'), findsNothing);
     });
   });
 
