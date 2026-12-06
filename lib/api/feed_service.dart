@@ -28,6 +28,7 @@ class Post {
     required this.createdAt,
     this.editedAt,
     required this.feedScore,
+    this.feedReason,
     required this.likeCount,
     this.igniteCount = 0,
     required this.commentCount,
@@ -62,6 +63,11 @@ class Post {
   /// for every post written before the column existed.
   final String? editedAt;
   final double? feedScore;
+
+  /// Short human-readable explanation of the personalization signals
+  /// behind this post (follow, author affinity, topic affinity), or null
+  /// when the server has no specific reason to show.
+  final String? feedReason;
   final int likeCount;
   final int igniteCount;
   final int commentCount;
@@ -98,13 +104,15 @@ class Post {
   factory Post.fromJson(Map<String, dynamic> json) => Post(
         id: (json['id'] as num?)?.toInt() ?? 0,
         authorId: (json['author_id'] as num?)?.toInt() ?? 0,
-        content:
-            decodeHtmlEntities(json['content'] as String? ?? ''),
+        content: decodeHtmlEntities(json['content'] as String? ?? ''),
         createdAt: json['created_at'] as String? ?? '',
         editedAt: (json['edited_at'] as String?)?.isNotEmpty == true
             ? json['edited_at'] as String
             : null,
         feedScore: (json['feed_score'] as num?)?.toDouble(),
+        feedReason: (json['feed_reason'] as String?)?.isNotEmpty == true
+            ? json['feed_reason'] as String
+            : null,
         likeCount: (json['like_count'] as num?)?.toInt() ?? 0,
         igniteCount: (json['ignite_count'] as num?)?.toInt() ?? 0,
         commentCount: (json['comment_count'] as num?)?.toInt() ?? 0,
@@ -151,6 +159,7 @@ class Post {
         createdAt: createdAt,
         editedAt: editedAt,
         feedScore: feedScore,
+        feedReason: feedReason,
         likeCount: likeCount ?? this.likeCount,
         igniteCount: igniteCount ?? this.igniteCount,
         commentCount: commentCount ?? this.commentCount,
@@ -182,7 +191,6 @@ class Post {
       ? images
       : (image != null && image!.isNotEmpty ? [image!] : const []);
 }
-
 
 class FeedPage {
   const FeedPage({
@@ -219,27 +227,77 @@ class FeedPage {
   }
 }
 
+/// The three feed surfaces the API understands. Ranked surfaces paginate
+/// on (score, id); Latest paginates on (created_at, id).
+enum FeedSurface {
+  forYou('for_you', 'For You'),
+  following('following', 'Following'),
+  latest('latest', 'Latest');
+
+  const FeedSurface(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+}
+
+class FeedImpression {
+  const FeedImpression({
+    required this.postId,
+    required this.position,
+    required this.visibleMs,
+  });
+
+  final int postId;
+  final int position;
+  final int visibleMs;
+
+  Map<String, dynamic> toJson() => {
+        'post_id': postId,
+        'position': position,
+        'visible_ms': visibleMs,
+      };
+}
 
 class FeedService {
   FeedService(this._api);
 
   final ApiClient _api;
 
-  Future<FeedPage> firstPage({int limit = 10}) => _fetch(limit: limit);
+  Future<FeedPage> firstPage({
+    int limit = 10,
+    FeedSurface surface = FeedSurface.forYou,
+  }) =>
+      _fetch(limit: limit, surface: surface);
 
-  Future<FeedPage> nextPage(FeedPage previous, {int limit = 10}) {
-    if (!previous.hasMore ||
-        previous.lastScore == null ||
-        previous.lastId == null) {
+  Future<FeedPage> nextPage(
+    FeedPage previous, {
+    int limit = 10,
+    FeedSurface surface = FeedSurface.forYou,
+  }) {
+    if (!previous.hasMore) {
+      throw const ApiException('No more posts');
+    }
+    if (surface == FeedSurface.latest) {
+      if (previous.lastCreatedAt == null || previous.lastId == null) {
+        throw const ApiException('No more posts');
+      }
+      return _fetch(
+        limit: limit,
+        surface: surface,
+        lastCreatedAt: previous.lastCreatedAt,
+        lastId: previous.lastId,
+      );
+    }
+    if (previous.lastScore == null || previous.lastId == null) {
       throw const ApiException('No more posts');
     }
     return _fetch(
       limit: limit,
-      lastScore: previous.lastScore!,
-      lastId: previous.lastId!,
+      surface: surface,
+      lastScore: previous.lastScore,
+      lastId: previous.lastId,
     );
   }
-
 
   Future<FeedPage> userPosts(
     int userId, {
@@ -255,7 +313,6 @@ class FeedService {
     });
     return FeedPage.fromJson(json);
   }
-
 
   Future<FeedPage> tagPosts(
     String tag, {
@@ -283,23 +340,57 @@ class FeedService {
     return Post.fromJson(raw);
   }
 
-
-  Future<FeedPage> newerThan(int afterId, {int limit = 10}) async {
+  Future<FeedPage> newerThan(
+    int afterId, {
+    int limit = 10,
+    FeedSurface surface = FeedSurface.forYou,
+  }) async {
     final json = await _api.getJson('/api/v1/posts', query: {
       'after_id': '$afterId',
       'limit': '$limit',
+      'surface': surface.apiValue,
     });
     return FeedPage.fromJson(json);
   }
 
+  /// Records cards the viewer actually saw. Fire-and-forget from the
+  /// screen's perspective; failures must never interrupt scrolling.
+  Future<void> recordImpressions({
+    required FeedSurface surface,
+    required List<Map<String, dynamic>> impressions,
+  }) async {
+    if (impressions.isEmpty) return;
+    await _api.postJson('/api/v1/feed_impressions', {
+      'surface': surface.apiValue,
+      'impressions': impressions,
+    });
+  }
+
+  /// "Show less" / "hide" for a post, author, or tag.
+  Future<void> sendFeedback({
+    required String targetType,
+    required int targetId,
+    String action = 'less',
+  }) async {
+    await _api.postJson('/api/v1/feed_feedback', {
+      'target_type': targetType,
+      'target_id': targetId,
+      'action': action,
+    });
+  }
+
   Future<FeedPage> _fetch({
     int limit = 10,
+    FeedSurface surface = FeedSurface.forYou,
     double? lastScore,
     int? lastId,
+    String? lastCreatedAt,
   }) async {
     final json = await _api.getJson('/api/v1/posts', query: {
       'limit': '$limit',
+      'surface': surface.apiValue,
       if (lastScore != null) 'last_score': '$lastScore',
+      if (lastCreatedAt != null) 'last_created_at': lastCreatedAt,
       if (lastId != null) 'last_id': '$lastId',
     });
     return FeedPage.fromJson(json);

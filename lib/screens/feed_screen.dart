@@ -25,6 +25,7 @@ import '../utils/post_list.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/enclavd_avatar.dart';
 import '../widgets/error_view.dart';
+import '../widgets/feed_impression_detector.dart';
 import '../widgets/feed_sidebar.dart';
 import '../widgets/feedback_carousel.dart';
 import '../widgets/post_card.dart';
@@ -175,9 +176,14 @@ class _FeedScreenState extends State<FeedScreen>
   final _scrollController = ScrollController();
   final List<Post> _posts = [];
   FeedPage? _lastPage;
+  FeedSurface _surface = FeedSurface.forYou;
   bool _loading = false;
   bool _initialLoadDone = false;
   String? _error;
+
+  // Batched impression logging (1 POST per ~2s, not per card).
+  final List<FeedImpression> _pendingImpressions = [];
+  Timer? _impressionTimer;
 
   // Follow suggestions row (horizontal cards above the feed).
   List<SuggestedUser> _suggestions = [];
@@ -335,6 +341,8 @@ class _FeedScreenState extends State<FeedScreen>
     _realtimeSub?.cancel();
     _sseStatusSub?.cancel();
     _tabTransition.dispose();
+    _flushImpressions();
+    _impressionTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -616,6 +624,7 @@ class _FeedScreenState extends State<FeedScreen>
     try {
       final page = await _services!.feed.firstPage(
         limit: AppConfig.feedPageSize,
+        surface: _surface,
       );
       if (!mounted) return;
       setState(() {
@@ -725,6 +734,7 @@ class _FeedScreenState extends State<FeedScreen>
       final page = await _services!.feed.nextPage(
         _lastPage!,
         limit: AppConfig.feedPageSize,
+        surface: _surface,
       );
       if (!mounted) return;
       setState(() {
@@ -764,13 +774,17 @@ class _FeedScreenState extends State<FeedScreen>
       delta = await services.feed.newerThan(
         _seenMaxId,
         limit: AppConfig.feedPageSize,
+        surface: _surface,
       );
     } catch (_) {
       delta = null; // best-effort; the full reload below still runs
     }
     // The ranked first page replaces the list, exactly like a website reload.
     try {
-      final page = await services.feed.firstPage(limit: AppConfig.feedPageSize);
+      final page = await services.feed.firstPage(
+        limit: AppConfig.feedPageSize,
+        surface: _surface,
+      );
       if (!mounted) return;
       final pillPosts = delta == null
           ? const <Post>[]
@@ -828,11 +842,18 @@ class _FeedScreenState extends State<FeedScreen>
   Future<void> _loadNewPosts() async {
     final services = _services;
     if (services == null || _loading) return;
+    // Latest has no score cursor to merge into; a plain refresh puts the
+    // new posts at the top in chronological order.
+    if (_surface == FeedSurface.latest) {
+      await _refresh(playSound: false);
+      return;
+    }
     FeedPage? delta;
     try {
       delta = await services.feed.newerThan(
         _seenMaxId,
         limit: AppConfig.feedPageSize,
+        surface: _surface,
       );
     } catch (_) {
       delta = null;
@@ -873,6 +894,7 @@ class _FeedScreenState extends State<FeedScreen>
         cursor = await services.feed.nextPage(
           cursor,
           limit: AppConfig.feedPageSize,
+          surface: _surface,
         );
         if (!mounted) return;
         pages.add(cursor);
@@ -1741,6 +1763,122 @@ class _FeedScreenState extends State<FeedScreen>
     );
   }
 
+  /// For You / Following / Latest. Switching replaces the list and starts
+  /// from a fresh cursor; each surface has its own keyset shape on the API.
+  void _switchSurface(FeedSurface surface) {
+    if (_surface == surface || _loading) return;
+    _flushImpressions();
+    setState(() {
+      _surface = surface;
+      _posts.clear();
+      _lastPage = null;
+      _initialLoadDone = false;
+      _error = null;
+      _seenMaxId = 0;
+      _showNewPostsPill = false;
+      _newPostCount = 0;
+    });
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    unawaited(_loadFirst());
+  }
+
+  void _sendFeedFeedback(String targetType, int targetId, String action) {
+    final services = _services;
+    if (services == null) return;
+    unawaited(
+      services.feed
+          .sendFeedback(
+        targetType: targetType,
+        targetId: targetId,
+        action: action,
+      )
+          .catchError((_) {
+        if (mounted) _toast('Could not update your feed.');
+      }),
+    );
+  }
+
+  void _recordImpression(int postId, int position, int visibleMs) {
+    if (!mounted) return;
+    _pendingImpressions.add(FeedImpression(
+      postId: postId,
+      position: position,
+      visibleMs: visibleMs,
+    ));
+    if (_pendingImpressions.length >= 50) {
+      _flushImpressions();
+      return;
+    }
+    _impressionTimer ??= Timer(
+      const Duration(seconds: 2),
+      _flushImpressions,
+    );
+  }
+
+  void _flushImpressions() {
+    _impressionTimer?.cancel();
+    _impressionTimer = null;
+    if (_pendingImpressions.isEmpty) return;
+    final batch = List<FeedImpression>.of(_pendingImpressions);
+    _pendingImpressions.clear();
+    final services = _services;
+    if (services == null) return;
+    unawaited(
+      services.feed.recordImpressions(
+        surface: _surface,
+        impressions: [for (final i in batch) i.toJson()],
+      ).catchError((_) {}),
+    );
+  }
+
+  Widget _buildSurfaceTabs() {
+    final theme = context.enclavd;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+      child: Row(
+        children: [
+          for (var i = 0; i < FeedSurface.values.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: _surface == FeedSurface.values[i],
+                child: TextButton(
+                  onPressed: () => _switchSurface(FeedSurface.values[i]),
+                  style: TextButton.styleFrom(
+                    backgroundColor: _surface == FeedSurface.values[i]
+                        ? theme.cardSecondary
+                        : Colors.transparent,
+                    foregroundColor: _surface == FeedSurface.values[i]
+                        ? theme.textPrimary
+                        : theme.textSecondary,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: Text(
+                    FeedSurface.values[i].label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: _surface == FeedSurface.values[i]
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// The scrolling feed itself. On wide layouts the rail carries the
   /// suggestions, so the horizontal row is dropped there.
   Widget _buildFeedPane({required bool wide, required bool showTrending}) {
@@ -1750,10 +1888,11 @@ class _FeedScreenState extends State<FeedScreen>
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.symmetric(horizontal: sidePadding, vertical: 8),
-        children: const [
-          PostCardSkeleton(),
-          PostCardSkeleton(),
-          PostCardSkeleton(),
+        children: [
+          _buildSurfaceTabs(),
+          const PostCardSkeleton(),
+          const PostCardSkeleton(),
+          const PostCardSkeleton(),
         ],
       );
     }
@@ -1765,6 +1904,7 @@ class _FeedScreenState extends State<FeedScreen>
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
+          _buildSurfaceTabs(),
           SizedBox(
             height: MediaQuery.sizeOf(context).height * 0.6,
             child: Center(
@@ -1783,7 +1923,8 @@ class _FeedScreenState extends State<FeedScreen>
       );
     }
     final showSuggestions = !wide && _suggestions.isNotEmpty;
-    final headerOffset = showTrending ? 1 : 0;
+    const tabsOffset = 1;
+    final headerOffset = tabsOffset + (showTrending ? 1 : 0);
     final suggestionsOffset = headerOffset + (showSuggestions ? 1 : 0);
     final feedbackForms = _feedback?.forms ?? const <FeedbackBanner>[];
     final hasCarousel = _showTestBanner || feedbackForms.isNotEmpty;
@@ -1796,7 +1937,10 @@ class _FeedScreenState extends State<FeedScreen>
           padding: EdgeInsets.symmetric(horizontal: sidePadding, vertical: 8),
           itemCount: _posts.length + (_loading ? 1 : 0) + bannerOffset,
           itemBuilder: (context, index) {
-            if (index == 0 && showTrending) {
+            if (index == 0) {
+              return _buildSurfaceTabs();
+            }
+            if (showTrending && index == tabsOffset) {
               return Padding(
                 padding: const EdgeInsets.fromLTRB(4, 10, 4, 12),
                 child: Row(
@@ -1861,16 +2005,22 @@ class _FeedScreenState extends State<FeedScreen>
                 child: Center(child: ShimmerBox(width: 160, height: 22)),
               );
             }
-            return PostCard(
+            return FeedImpressionDetector(
               // Key by post id so a refresh never reuses a card's State
               // for a different post.
               key: ValueKey(_posts[postIndex].id),
-              post: _posts[postIndex],
-              apiBaseUrl: AppConfig.apiBaseUrl,
-              social: _services!.social,
-              onEditPost: _editPost,
-              onDeletePost: _deletePost,
-              onPostUpdated: _postUpdated,
+              postId: _posts[postIndex].id,
+              position: postIndex,
+              onImpression: _recordImpression,
+              child: PostCard(
+                post: _posts[postIndex],
+                apiBaseUrl: AppConfig.apiBaseUrl,
+                social: _services!.social,
+                onEditPost: _editPost,
+                onDeletePost: _deletePost,
+                onPostUpdated: _postUpdated,
+                onFeedFeedback: _sendFeedFeedback,
+              ),
             );
           },
         ),

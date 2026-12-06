@@ -863,6 +863,12 @@ class _ForumPostCardState extends State<_ForumPostCard>
           snippet: post.content,
         );
         if (sent && mounted) _toast('Report submitted. Thank you.');
+      case PostAction.less:
+      case PostAction.hide:
+      case PostAction.muteAuthor:
+      case PostAction.why:
+        // Feed tuning is offered only by the feed's PostCard callback.
+        return;
       case PostAction.block:
       case PostAction.unblock:
         final blocks = services?.blocks;

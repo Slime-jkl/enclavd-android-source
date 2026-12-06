@@ -323,7 +323,7 @@ void main() {
       });
 
       final page = await FeedService(h.client).newerThan(218, limit: 10);
-      expect(query, 'after_id=218&limit=10');
+      expect(query, 'after_id=218&limit=10&surface=for_you');
       expect(page.posts, hasLength(1));
       expect(page.posts.first.id, 219);
       expect(page.hasMore, false);
