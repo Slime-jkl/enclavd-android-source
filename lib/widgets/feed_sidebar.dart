@@ -269,7 +269,7 @@ class _RailList extends StatelessWidget {
   Widget build(BuildContext context) {
     if (cards.isEmpty) return const SizedBox.shrink();
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(0, 8, 4, 24),
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 24),
       itemCount: cards.length,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (_, index) => cards[index],
