@@ -268,12 +268,9 @@ class _LoginScreenState extends State<LoginScreen> {
     final rateMessage = _rateLimitMessage();
     final captchaNeeded = _rl?.captchaRequired ?? false;
 
-    // Show the failure reason AND the live countdown together: the countdown
-    // says when the next try is allowed, the reason says what to fix.
-    final notice = [
-      if (_failureReason() != null) _failureReason()!,
-      if (rateMessage != null) rateMessage,
-    ].join('\n');
+    // A live countdown owns the banner: the server's static flash copy
+    // repeats the same wait with a frozen number, so show only the countdown.
+    final notice = rateMessage ?? _failureReason() ?? '';
     final noticeTone =
         rateMessage != null ? AuthNoticeTone.warning : AuthNoticeTone.error;
     final canSubmit = !_busy && rateMessage == null && !_rlChecking;
