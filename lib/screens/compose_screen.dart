@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -9,6 +10,7 @@ import '../api/auth_service.dart';
 import '../api/feed_service.dart';
 import '../config/app_config.dart';
 import '../main.dart';
+import '../services/compose_draft.dart';
 import '../services/sound_service.dart';
 import '../theme/enclavd_theme.dart';
 import '../utils/image_bake.dart';
@@ -26,7 +28,7 @@ import '../services/analytics_service.dart';
 /// decoded and standardised; the slot exists from the tap so the strip never
 /// sits empty.
 class _ComposeSlide {
-  _ComposeSlide({this.sourcePath});
+  _ComposeSlide({this.sourcePath, this.baked});
 
   Uint8List? baked;
   final String? sourcePath;
@@ -35,7 +37,13 @@ class _ComposeSlide {
 }
 
 class ComposeScreen extends StatefulWidget {
-  const ComposeScreen({super.key, this.post, this.pickImages, this.bake});
+  const ComposeScreen({
+    super.key,
+    this.post,
+    this.pickImages,
+    this.bake,
+    this.drafts,
+  });
 
   /// Null = create a new post; set = edit that post's content.
   final Post? post;
@@ -45,6 +53,9 @@ class ComposeScreen extends StatefulWidget {
 
   /// Test seam: replaces the decode/standardise step.
   final Future<Uint8List> Function(Uint8List bytes)? bake;
+
+  /// Test seam: replaces the on-device draft store.
+  final ComposeDraftStore? drafts;
 
   static const routeName = '/compose';
 
@@ -71,7 +82,8 @@ class ComposeScreen extends StatefulWidget {
   State<ComposeScreen> createState() => _ComposeScreenState();
 }
 
-class _ComposeScreenState extends State<ComposeScreen> {
+class _ComposeScreenState extends State<ComposeScreen>
+    with WidgetsBindingObserver {
   late final TextEditingController _controller;
   final _focus = FocusNode();
 
@@ -86,6 +98,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
   final _submitLock = SubmitLock();
   String? _error;
 
+  late final ComposeDraftStore _drafts;
+  Timer? _draftTimer;
+  bool _draftReady = false;
+  bool _discardDraftOnDispose = false;
+
   bool get _isEdit => widget.post != null;
 
   bool get _canAddMore => _slides.length < ComposeScreen.maxImages;
@@ -95,14 +112,85 @@ class _ComposeScreenState extends State<ComposeScreen> {
     super.initState();
     trackScreen('/compose');
     _controller = TextEditingController(text: widget.post?.content ?? '');
+    _drafts = widget.drafts ?? ComposeDraftStore();
+    if (!_isEdit) {
+      _controller.addListener(_scheduleDraftSave);
+      WidgetsBinding.instance.addObserver(this);
+      unawaited(_restoreDraft());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _draftTimer?.cancel();
+    if (!_isEdit && !_discardDraftOnDispose) {
+      // Capture the current text/slides before the controller goes away.
+      unawaited(_saveDraft());
+    }
     _controller.dispose();
     _focus.dispose();
     _submitLock.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The OS may kill a backgrounded app without calling dispose, so grab
+    // the draft as soon as the composer leaves the foreground.
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _draftTimer?.cancel();
+      unawaited(_saveDraft());
+    }
+  }
+
+  /// Restores an abandoned new-post draft (text plus attached images) into
+  /// the composer. Runs once, before the user can meaningfully type.
+  Future<void> _restoreDraft() async {
+    final draft = await _drafts.load();
+    if (!mounted) return;
+    _draftReady = true;
+    if (draft == null || draft.isEmpty) return;
+    // The user already started something while storage was being read.
+    if (_controller.text.isNotEmpty || _slides.isNotEmpty) return;
+    final slides = <_ComposeSlide>[
+      for (var i = 0; i < draft.images.length; i++)
+        _ComposeSlide(
+          // The stored copy doubles as the editor source, so a restored
+          // image can still be re-cropped/rotated.
+          sourcePath: i < draft.imagePaths.length ? draft.imagePaths[i] : null,
+          baked: draft.images[i],
+        ),
+    ];
+    setState(() {
+      _controller.text = draft.text;
+      _controller.selection =
+          TextSelection.collapsed(offset: _controller.text.length);
+      _slides.addAll(slides);
+    });
+  }
+
+  void _scheduleDraftSave() {
+    if (_isEdit) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(
+      const Duration(milliseconds: 600),
+      () => unawaited(_saveDraft()),
+    );
+  }
+
+  Future<void> _saveDraft() async {
+    if (_isEdit || !_draftReady || _discardDraftOnDispose) return;
+    await _drafts.save(
+      ComposeDraft(
+        text: _controller.text,
+        images: [
+          for (final slide in _slides)
+            if (slide.baked != null) slide.baked!,
+        ],
+      ),
+    );
   }
 
   /// Picks one or more images and standardises each one. Every pick drops a
@@ -165,6 +253,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             : '$failed of ${picked.length} images could not be read.';
       }
     });
+    _scheduleDraftSave();
     if (failed > 0) return;
 
     // The single-image flow behaves exactly as before: pick, then edit.
@@ -190,11 +279,13 @@ class _ComposeScreenState extends State<ComposeScreen> {
     setState(() {
       slide.baked = edited;
     });
+    _scheduleDraftSave();
   }
 
   void _removeSlide(int index) {
     if (_baking && _slides[index].pending) return; // finishing anyway
     setState(() => _slides.removeAt(index));
+    _scheduleDraftSave();
   }
 
   Future<void> _submit() async {
@@ -234,6 +325,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
         );
         // Site: action_sound when a new post is successfully created.
         SoundService.instance.action();
+        _discardDraftOnDispose = true;
+        _draftTimer?.cancel();
+        await _drafts.clear();
       }
       if (!mounted) return;
       Navigator.of(context).pop(true);

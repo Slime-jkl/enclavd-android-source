@@ -137,7 +137,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _requireEmailVerification = config.requireEmailVerification;
       });
     } catch (_) {
-      // Keep the field hidden; the server validates on submit regardless.
+      // Treat the invitation as optional; the server validates on submit.
     }
     await _loadRateState();
   }
@@ -515,40 +515,47 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 prefixIcon: FontAwesomeIcons.lock,
                 obscureText: true,
                 showObscureToggle: true,
-                textInputAction: _invitationRequired
-                    ? TextInputAction.next
-                    : TextInputAction.done,
+                textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.newPassword],
                 errorText: _fieldErrors['password_confirm'],
                 onChanged: (_) => _clearFieldError('password_confirm'),
+                onFieldSubmitted: (_) => _invitationFocus.requestFocus(),
+                validator: (v) =>
+                    v != _password.text ? 'Passwords do not match' : null,
+              ),
+              const SizedBox(height: 14),
+              // Always offered: an open-signup site still lets someone with
+              // an invite credit their inviter, but nobody should think a
+              // code is mandatory. Labelled "(Optional)" when it is not.
+              AppInputField(
+                key: const Key('register-invitation'),
+                controller: _invitation,
+                focusNode: _invitationFocus,
+                label: _invitationRequired
+                    ? 'Invitation code'
+                    : 'Invitation code (Optional)',
+                hintText: _invitationRequired
+                    ? 'Enter your invitation code'
+                    : 'Enter a code if you have one',
+                helperText: _invitationRequired
+                    ? null
+                    : 'Have a code? Add it to credit your inviter. You can join without one.',
+                prefixIcon: FontAwesomeIcons.ticket,
+                textInputAction: TextInputAction.next,
+                errorText: _fieldErrors['invitation'],
+                onChanged: (_) => _clearFieldError('invitation'),
                 onFieldSubmitted: (_) {
-                  if (_invitationRequired) {
-                    _invitationFocus.requestFocus();
+                  if (_rl?.captchaRequired ?? false) {
+                    _captchaFocus.requestFocus();
                   } else {
                     _submit();
                   }
                 },
-                validator: (v) =>
-                    v != _password.text ? 'Passwords do not match' : null,
+                validator: (_) =>
+                    _invitationRequired && _invitation.text.trim().isEmpty
+                        ? 'An invitation code is required to join'
+                        : null,
               ),
-              if (_invitationRequired) ...[
-                const SizedBox(height: 14),
-                AppInputField(
-                  key: const Key('register-invitation'),
-                  controller: _invitation,
-                  focusNode: _invitationFocus,
-                  label: 'Invitation code',
-                  hintText: 'Enter your invitation code',
-                  prefixIcon: FontAwesomeIcons.ticket,
-                  textInputAction: TextInputAction.next,
-                  errorText: _fieldErrors['invitation'],
-                  onChanged: (_) => _clearFieldError('invitation'),
-                  onFieldSubmitted: (_) => _captchaFocus.requestFocus(),
-                  validator: (_) => _invitation.text.trim().isEmpty
-                      ? 'An invitation code is required to join'
-                      : null,
-                ),
-              ],
               const SizedBox(height: 16),
               AppPickerField(
                 key: const Key('register-dob'),

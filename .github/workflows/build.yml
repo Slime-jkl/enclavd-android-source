@@ -33,6 +33,19 @@ on:
         description: 'Also build a signed App Store IPA and upload it to TestFlight'
         type: boolean
         default: false
+      upload_play:
+        description: 'Upload the Play AAB + listing/screenshots to Google Play (needs PLAY_STORE_SERVICE_ACCOUNT_BASE64)'
+        type: boolean
+        default: false
+      play_track:
+        description: 'Play track for upload_play'
+        type: choice
+        default: 'internal'
+        options: ['internal', 'alpha', 'beta', 'production']
+      play_upload_aab:
+        description: 'With upload_play: also upload the AAB (off = listing/screenshots only)'
+        type: boolean
+        default: true
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -49,6 +62,9 @@ jobs:
       # presence of the signing key through env, then gate the decode
       # step on it (empty/absent secret -> 'false', no error).
       HAS_SIGNING_KEY: ${{ secrets.SIGNING_KEY != '' }}
+      # Same trick for the Play service-account key: expose only whether the
+      # secret exists, then gate the upload step on it.
+      HAS_PLAY_KEY: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_BASE64 != '' }}
       # Signing vars passed NATIVELY (like main's playstore.yml step env),
       # NOT echoed into GITHUB_ENV: bash would interpret $ / backticks /
       # backslashes inside the secret values and mangle the password
@@ -345,6 +361,45 @@ jobs:
           name: enclavd-play-aab
           path: build/app/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error
+
+      # Opt-in Google Play upload: the release AAB plus the fastlane listing
+      # (title/descriptions/icon/feature graphic/phone, 7" and 10" screenshots).
+      # Off by default so normal builds never need Play credentials. The app
+      # must already have one build uploaded manually, and the service account
+      # in PLAY_STORE_SERVICE_ACCOUNT_BASE64 must be invited in Play Console.
+      - name: Check Play credentials
+        if: matrix.flavor == 'play' && github.event.inputs.build_type != 'debug' && github.event.inputs.upload_play == 'true' && env.HAS_PLAY_KEY != 'true'
+        run: |
+          echo "::error::upload_play is enabled but the PLAY_STORE_SERVICE_ACCOUNT_BASE64 secret is not set."
+          exit 1
+
+      - name: Upload to Google Play (fastlane supply)
+        if: matrix.flavor == 'play' && github.event.inputs.build_type != 'debug' && github.event.inputs.upload_play == 'true' && env.HAS_PLAY_KEY == 'true'
+        env:
+          PLAY_STORE_SERVICE_ACCOUNT_BASE64: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_BASE64 }}
+          PLAY_TRACK: ${{ github.event.inputs.play_track }}
+          PLAY_UPLOAD_AAB: ${{ github.event.inputs.play_upload_aab }}
+        run: |
+          set -euo pipefail
+          KEY="$RUNNER_TEMP/play-service-account.json"
+          printf '%s' "$PLAY_STORE_SERVICE_ACCOUNT_BASE64" | base64 --decode > "$KEY"
+          chmod 600 "$KEY"
+
+          AAB_ARGS=(--aab build/app/outputs/bundle/playRelease/app-play-release.aab)
+          if [ "${PLAY_UPLOAD_AAB:-true}" != "true" ]; then
+            # Listing/screenshot-only update: skip the binary so the run does
+            # not need a fresh versionCode.
+            AAB_ARGS=(--skip_upload_aab)
+          fi
+
+          gem install fastlane -v 2.242.0 --no-document
+          fastlane supply \
+            "${AAB_ARGS[@]}" \
+            --json_key "$KEY" \
+            --package_name com.enclavd.app \
+            --track "${PLAY_TRACK:-internal}" \
+            --release_status draft \
+            --metadata_path fastlane/metadata/android
 
   # iOS sideload build: a macOS runner compiles the app WITHOUT code signing
   # and packs Runner.app into a Payload/ IPA. Sideloadly signs that IPA with
