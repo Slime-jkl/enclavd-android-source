@@ -105,9 +105,10 @@ class _SplashScreenState extends State<SplashScreen> {
         unawaited(CachedUserStore.clear());
         await _finish(LoginScreen.routeName, holdForCard: false);
       }
-    } catch (e) {
+    } catch (e, st) {
+      print('splash: bootstrap failed: ${e.runtimeType}: $e | api=${e is ApiException} status=${e is ApiException ? e.status : '-'}\n$st');
       if (!mounted) return;
-      setState(() => _error = friendlyErrorText(e));
+      setState(() => _error = '${friendlyErrorText(e)} | ${e.runtimeType}: $e');
     }
   }
 

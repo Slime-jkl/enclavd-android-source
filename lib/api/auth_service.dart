@@ -342,6 +342,7 @@ class AuthService {
       onUser?.call(current);
       return current;
     } on ApiException catch (e) {
+      print('auth.me: ApiException status=${e.status} message=${e.message}');
       if (e.status == 401) {
         onSignedOut?.call();
         return null;
