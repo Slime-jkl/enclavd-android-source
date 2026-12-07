@@ -144,7 +144,7 @@ class RealtimeService {
 
   /// Opens the WebSocket; an explicit call resets the reconnect budget.
   Future<void> connectWs() async {
-    if (_disposed) return;
+    if (_disposed || kIsWeb) return;
     _wsAttempts = 0;
     await _connectWs();
   }
@@ -274,7 +274,7 @@ class RealtimeService {
 
   /// Joins a conversation room; recorded so reconnects re-join it.
   void join(int conversationId) {
-    if (_disposed) return;
+    if (_disposed || kIsWeb) return;
     _joined.add(conversationId);
     _sendWs({'type': 'join', 'conversationId': conversationId});
     if (_ws == null && !_wsConnecting) connectWs();
@@ -287,6 +287,7 @@ class RealtimeService {
 
   /// Ephemeral typing ping; the caller owns the burst/stop logic.
   void sendTyping(int conversationId, bool isTyping) {
+    if (kIsWeb) return;
     _sendWs({'type': 'typing', 'conversationId': conversationId, 'isTyping': isTyping});
   }
 
@@ -300,7 +301,7 @@ class RealtimeService {
 
   /// Opens the SSE stream; a 401 (dead session) stops retrying.
   Future<void> connectSse() async {
-    if (_disposed || _sseConnecting) return;
+    if (_disposed || kIsWeb || _sseConnecting) return;
     _sseAttempts = 0;
     await _connectSse();
   }

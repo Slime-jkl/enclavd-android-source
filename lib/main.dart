@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show FlutterError, kDebugMode;
+import 'package:flutter/foundation.dart' show FlutterError, kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:lottie/lottie.dart' show Lottie;
@@ -85,26 +85,30 @@ Future<void> main(List<String> args) async {
     return;
   }
   // FCM's killed-process callback must be bound before the engine starts.
-  PushManager.bindBackgroundHandlers();
-  // Background notification polling (WorkManager): the fallback channel
-  // for when the live sockets cannot run. Push transports add instant
-  // delivery on top; the poller stays as the safety net regardless.
-  if (AppConfig.enableNotifications) {
-    Workmanager().initialize(notificationDispatcher);
-    unawaited(registerBackgroundNotifications());
-    // Daily quote: arm the random-time one-shot and refresh the widget
-    // if stale; both fire-and-forget.
-    unawaited(DailyQuoteService.scheduleNextRun());
-    unawaited(DailyQuoteService.refreshWidgetIfStale());
-    // Widget rate taps: register the headless callback that records the
-    // rating; it wakes its own isolate even when the app is killed.
-    unawaited(
-      HomeWidget.registerInteractivityCallback(quoteWidgetRateCallback),
-    );
-    // Widget data can go stale in the background (Doze may delay the
-    // daily slot for hours); every foreground return is a cheap,
-    // date-gated catch-up.
-    WidgetsBinding.instance.addObserver(_QuoteResumeRefresh());
+  // WorkManager, HomeWidget and the push transports are native-only; the
+  // web build skips all background notification plumbing.
+  if (!kIsWeb) {
+    PushManager.bindBackgroundHandlers();
+    // Background notification polling (WorkManager): the fallback channel
+    // for when the live sockets cannot run. Push transports add instant
+    // delivery on top; the poller stays as the safety net regardless.
+    if (AppConfig.enableNotifications) {
+      Workmanager().initialize(notificationDispatcher);
+      unawaited(registerBackgroundNotifications());
+      // Daily quote: arm the random-time one-shot and refresh the widget
+      // if stale; both fire-and-forget.
+      unawaited(DailyQuoteService.scheduleNextRun());
+      unawaited(DailyQuoteService.refreshWidgetIfStale());
+      // Widget rate taps: register the headless callback that records the
+      // rating; it wakes its own isolate even when the app is killed.
+      unawaited(
+        HomeWidget.registerInteractivityCallback(quoteWidgetRateCallback),
+      );
+      // Widget data can go stale in the background (Doze may delay the
+      // daily slot for hours); every foreground return is a cheap,
+      // date-gated catch-up.
+      WidgetsBinding.instance.addObserver(_QuoteResumeRefresh());
+    }
   }
   // Read the stored brightness before the first frame so a light-mode
   // user never sees a dark flash.
@@ -292,14 +296,16 @@ class AppServices {
     // Background push: resolve the best transport for this build/device
     // (FCM -> Unified Push -> 15-minute polling) and register the token,
     // late-bound to the CURRENT container.
-    unawaited(
-      PushManager.ensureResolved(
-        PushRegistrationService(() async => current?.apiClient ?? api),
-      ),
-    );
-    // Refresh the quote widget once per day when the session is live;
-    // own client from prefs, as the container's may predate the login.
-    unawaited(DailyQuoteService.refreshWidgetIfStale());
+    if (!kIsWeb) {
+      unawaited(
+        PushManager.ensureResolved(
+          PushRegistrationService(() async => current?.apiClient ?? api),
+        ),
+      );
+      // Refresh the quote widget once per day when the session is live;
+      // own client from prefs, as the container's may predate the login.
+      unawaited(DailyQuoteService.refreshWidgetIfStale());
+    }
     // Self-hosted Plausible analytics: ONLY release builds of the
     // play/fdroid flavors report; debug/dev must never pollute the
     // production dashboard. The mirror endpoint lands the same events in

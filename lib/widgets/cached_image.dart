@@ -707,22 +707,26 @@ class CachedNetworkImageProvider
   static final RegExp _fileNamePattern =
       RegExp(r'^[0-9a-f]{16}\.[a-z0-9]{2,4}$');
 
-  /// FNV-1a (63-bit) hex, stable across runs (unlike String.hashCode).
+  /// Two independent FNV-1a-style passes, 31 bits each, rendered as 16 hex
+  /// characters.
   ///
-  /// Dart VM ints are signed 64-bit, so masking only 64 bits can yield a
-  /// negative value and `toRadixString` would prefix a `-`, producing a
-  /// filename the index parser rightly rejects (and every restart then
-  /// treated those entries as orphans). Keeping the top bit clear avoids
-  /// that class of bug.
+  /// The web build compiles to JavaScript, where integer literals must stay
+  /// within 53 bits; the previous 63-bit constants made the app fail to
+  /// compile for web. Both passes keep the top bit clear so the value is
+  /// never negative on the VM either. The result is still stable across runs
+  /// (unlike String.hashCode) and fits the 16-hex filename pattern.
   static String sha1Of(String input) {
-    const mask = 0x7FFFFFFFFFFFFFFF;
+    const mask = 0x7FFFFFFF;
     final bytes = utf8.encode(input);
-    var hash = 0xcbf29ce484222325 & mask;
+    var first = 0x811c9dc5;
+    var second = 0x01000193;
     for (final b in bytes) {
-      hash ^= b;
-      hash = (hash * 0x100000001b3) & mask;
+      first = ((first ^ b) * 0x01000193) & mask;
+      second = ((second ^ b) * 0x01000193) & mask;
     }
-    return hash.toRadixString(16).padLeft(16, '0');
+    final a = first.toRadixString(16).padLeft(8, '0');
+    final b = second.toRadixString(16).padLeft(8, '0');
+    return '$a$b';
   }
 
   static String _extensionFor(String url, String? mime) {

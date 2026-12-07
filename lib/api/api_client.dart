@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
+import 'web_http_stub.dart' if (dart.library.html) 'web_http_html.dart';
 
 /// A single session cookie: name and value. Flags (HttpOnly/Secure/
 /// SameSite) are server-side protections, meaningless to a native client.
@@ -192,7 +193,10 @@ class ApiClient {
 
   List<SessionCookie> get sessionCookies => List.unmodifiable(_jar);
 
-  bool get hasSession => _jar.any((c) => c.name == 'enclavd_sid');
+  /// The browser owns the session cookie on web (HttpOnly), so the Dart jar
+  /// is always empty there. The server is the source of truth: /me is called
+  /// and a 401 falls back to the login screen.
+  bool get hasSession => kIsWeb || _jar.any((c) => c.name == 'enclavd_sid');
 
   /// Drops the in-memory jar AND the persisted store (logout / 401). The
   /// CSRF token dies with the PHP session too, so the memo is dropped.
@@ -408,7 +412,9 @@ class ApiClient {
     final attempts = method == 'GET' ? _retries + 1 : 1;
     final deadline = method == 'GET' ? _requestTimeout : _uploadTimeout;
     for (var attempt = 1; ; attempt++) {
-      final client = _httpClientFactory();
+      // Web requests go through the browser transport; constructing an
+      // HttpClient there would touch dart:io's Platform.version and throw.
+      final client = kIsWeb ? null : _httpClientFactory();
       try {
         return await _exchangeOnce(
           client: client,
@@ -430,7 +436,7 @@ class ApiClient {
       } finally {
         // Closed here, not in _exchangeOnce: an attempt that ran out of
         // time must lose its socket before the retry opens another one.
-        client.close(force: true);
+        client?.close(force: true);
       }
       debugPrint('api: retry $attempt/$attempts $method $path');
       await Future<void>.delayed(_retryDelay);
@@ -442,7 +448,7 @@ class ApiClient {
   /// One round trip on [client]. Transport errors are left to the caller
   /// ([_exchange]) to judge; business errors (too many redirects) throw here.
   Future<RawResponse> _exchangeOnce({
-    required HttpClient client,
+    required HttpClient? client,
     required String method,
     required String path,
     Map<String, String>? query,
@@ -457,7 +463,17 @@ class ApiClient {
     }
 
     final uri = _uriFor(path, query);
-    final request = await client.openUrl(method, uri);
+    if (kIsWeb) {
+      return _exchangeOnceWeb(
+        method: method,
+        uri: uri,
+        formFields: formFields,
+        headers: headers,
+        jsonBody: jsonBody,
+        multipart: multipart,
+      );
+    }
+    final request = await client!.openUrl(method, uri);
     request.followRedirects = false;
     if (_jar.isNotEmpty) {
       request.headers.set(
@@ -550,6 +566,72 @@ class ApiClient {
     );
   }
 
+  /// Browser round trip. Redirects are followed by the browser and the
+  /// final URL is turned into a synthetic Location header: the native auth
+  /// flows read that 302 target to tell success (/feed) from failure
+  /// (/login), and on the web the final URL carries the same information.
+  /// Cookies are deliberately not touched: the browser owns them.
+  Future<RawResponse> _exchangeOnceWeb({
+    required String method,
+    required Uri uri,
+    Map<String, String>? formFields,
+    Map<String, String>? headers,
+    Map<String, dynamic>? jsonBody,
+    required bool multipart,
+  }) async {
+    final requestHeaders = <String, String>{};
+    final device = deviceId;
+    if (device.isNotEmpty) requestHeaders[AppConfig.hdrDeviceId] = device;
+    headers?.forEach((k, v) => requestHeaders[k] = v);
+
+    Object? body;
+    if (formFields != null) {
+      if (multipart) {
+        final boundary = 'enclavd_${DateTime.now().microsecondsSinceEpoch}';
+        requestHeaders['Content-Type'] =
+            'multipart/form-data; boundary=$boundary';
+        body = Uint8List.fromList(_buildMultipartBody(formFields, boundary));
+      } else {
+        requestHeaders['Content-Type'] =
+            'application/x-www-form-urlencoded; charset=utf-8';
+        body = const UrlQueryEncoder().encode(formFields);
+      }
+    } else if (jsonBody != null) {
+      requestHeaders['Content-Type'] = 'application/json; charset=utf-8';
+      body = jsonEncode(jsonBody);
+    }
+
+    print('webhttp: ${method} ${uri.toString()}');
+    final WebReply reply;
+    try {
+      reply = await webHttpRequest(
+        method: method,
+        url: uri,
+        headers: requestHeaders,
+        body: body,
+        timeout: _requestTimeout,
+      );
+    } catch (e) {
+      print('webhttp: request threw ${e.runtimeType}: $e');
+      rethrow;
+    }
+    print('webhttp: reply ${reply.status} ${reply.finalUrl}');
+
+    String? location;
+    final requested = uri.path.isEmpty ? '/' : uri.path;
+    final landed = Uri.tryParse(reply.finalUrl);
+    if (landed != null && landed.path.isNotEmpty && landed.path != requested) {
+      location = landed.path + (landed.hasQuery ? '?${landed.query}' : '');
+    }
+
+    return RawResponse(
+      status: reply.status,
+      setCookies: const <SessionCookie>[],
+      location: location,
+      body: reply.body,
+    );
+  }
+
   /// Same-host redirect target for a response, or null when it should not
   /// be followed. Legacy endpoints redirect with RELATIVE Locations
   /// (header('Location: login') - no leading slash); without normalization
@@ -632,12 +714,19 @@ class ApiClient {
       p = p.substring(0, question);
       q = {...embedded, ...?q};
     }
+    final queryString = q == null ? null : Uri(queryParameters: q).query;
+    // A same-origin web build has an empty base: build a path-only URI.
+    // Passing empty scheme+host to Uri() yields '///path', which the browser
+    // reads as a host and fails with ERR_NAME_NOT_RESOLVED.
+    if (base.scheme.isEmpty && base.host.isEmpty) {
+      return Uri(path: p, query: queryString);
+    }
     return Uri(
       scheme: base.scheme,
       host: base.host,
       port: base.hasPort ? base.port : null,
       path: p,
-      query: q == null ? null : Uri(queryParameters: q).query,
+      query: queryString,
     );
   }
 

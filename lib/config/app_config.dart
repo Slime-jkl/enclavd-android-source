@@ -4,6 +4,10 @@
 /// release flavor gets exactly the config it needs (playstore vs f-droid
 /// vs dev; see .github/workflows/build.yml). Defaults are the Play Store
 /// values, so a bare build always produces a sane build.
+library;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 class AppConfig {
   AppConfig._();
 
@@ -21,7 +25,10 @@ class AppConfig {
   /// --dart-define=ENCLAVD_API_BASE_URL=https://localhost
   static const String apiBaseUrl = String.fromEnvironment(
     'ENCLAVD_API_BASE_URL',
-    defaultValue: 'https://enclavd.com',
+    // The web build talks to its own origin (the site, or a local proxy in
+    // front of it): same-origin requests let the browser send the HttpOnly
+    // session cookie. Native builds keep the absolute production URL.
+    defaultValue: kIsWeb ? '' : 'https://enclavd.com',
   );
 
   /// Sent on EVERY request. The server agent-binds each login session to
