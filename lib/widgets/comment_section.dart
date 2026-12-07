@@ -274,8 +274,7 @@ class CommentComposer extends StatelessWidget {
                 minLines: 1,
                 maxLines: 4,
                 maxLength: 1000,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => onSend(),
+                // Enter inserts a newline; the send button submits.
                 // 1000-char cap enforced silently, no counter UI.
                 style: TextStyle(
                     fontSize: 14.5, color: context.enclavd.textPrimary),

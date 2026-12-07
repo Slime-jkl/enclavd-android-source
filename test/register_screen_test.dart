@@ -63,6 +63,7 @@ class _FakeAuth extends AuthService {
   String? lastBirthdate;
   String? lastGender;
   String? lastCaptchaAnswer;
+  String? lastInvitation;
 
   @override
   Future<RegisterResult> register({
@@ -82,6 +83,7 @@ class _FakeAuth extends AuthService {
     lastBirthdate = birthdate;
     lastGender = gender;
     lastCaptchaAnswer = captchaAnswer;
+    lastInvitation = invitation;
     return onRegister();
   }
 }
@@ -135,7 +137,7 @@ void main() {
     expect(find.text('An invitation code is required to join'), findsOneWidget);
   });
 
-  testWidgets('invitation field hidden when no invitation is required',
+  testWidgets('invitation field stays, clearly optional, when not required',
       (tester) async {
     await tester.pumpWidget(MaterialApp(
       home: RegisterScreen(
@@ -144,9 +146,33 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.byKey(const Key('register-invitation')), findsNothing);
-    expect(find.text('Invitation code'), findsNothing);
-    expect(find.text('Enter your invitation code'), findsNothing);
+    expect(find.byKey(const Key('register-invitation')), findsOneWidget);
+    expect(find.text('Invitation code (Optional)'), findsOneWidget);
+    expect(find.text('Enter a code if you have one'), findsOneWidget);
+    expect(
+      find.text(
+          'Have a code? Add it to credit your inviter. You can join without one.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('optional invitation code is sent when the user has one',
+      (tester) async {
+    final auth = _FakeAuth();
+    await tester.pumpWidget(MaterialApp(
+      home: RegisterScreen(
+          auth: auth,
+          siteConfig: _FakeConfig(isInvitationRequired: false)),
+    ));
+    await tester.pump();
+
+    await _fillRequiredFields(tester);
+    await tester.enterText(
+        find.byKey(const Key('register-invitation')), 'FRIEND-CODE');
+    await _checkAgreements(tester);
+    await _scrollToAndTapRegister(tester);
+
+    expect(auth.lastInvitation, 'FRIEND-CODE');
   });
 
   testWidgets('password fields have visibility toggles', (tester) async {
@@ -306,8 +332,11 @@ void main() {
 
     await _fillRequiredFields(tester);
     await _checkAgreements(tester);
-    await tester.ensureVisible(find.byType(TextFormField).at(4));
-    await tester.enterText(find.byType(TextFormField).at(4), '4');
+    final captcha = find.descendant(
+        of: find.byKey(const Key('register-captcha')),
+        matching: find.byType(TextFormField));
+    await tester.ensureVisible(captcha);
+    await tester.enterText(captcha, '4');
     await tester.pump();
     await _scrollToAndTapRegister(tester);
 

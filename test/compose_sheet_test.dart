@@ -8,6 +8,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:enclavd/api/feed_service.dart';
 import 'package:enclavd/screens/compose_screen.dart';
+import 'package:enclavd/services/compose_draft.dart';
 import 'package:enclavd/theme/enclavd_theme.dart';
 import 'package:enclavd/widgets/ui/app_button.dart';
 import 'package:enclavd/widgets/ui/app_sheet.dart';
@@ -22,6 +23,29 @@ XFile _file(String name) => XFile.fromData(
       name: name,
       mimeType: 'image/png',
     );
+
+class _MemoryDraftStore extends ComposeDraftStore {
+  _MemoryDraftStore([this.draft]);
+
+  ComposeDraft? draft;
+  int saves = 0;
+  int clears = 0;
+
+  @override
+  Future<ComposeDraft?> load() async => draft;
+
+  @override
+  Future<void> save(ComposeDraft value) async {
+    saves++;
+    draft = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    clears++;
+    draft = null;
+  }
+}
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
@@ -127,6 +151,46 @@ void main() {
       final after = tester.widget<AppButton>(addMore);
       expect(after.onPressed, isNotNull,
           reason: 'the button comes back once every pick is prepared');
+    });
+
+    testWidgets('restores an abandoned draft with its text and image',
+        (tester) async {
+      final store = _MemoryDraftStore(ComposeDraft(
+        text: 'Unfinished thought',
+        images: [Uint8List.fromList(_pngBytes)],
+        imagePaths: const ['/tmp/draft-image.jpg'],
+      ));
+      await tester.pumpWidget(MaterialApp(
+        theme: buildEnclavdTheme(),
+        home: Scaffold(body: ComposeScreen(drafts: store)),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Unfinished thought'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ready')), findsOneWidget);
+    });
+
+    testWidgets('typing then closing writes the draft to storage',
+        (tester) async {
+      final store = _MemoryDraftStore();
+      await tester.pumpWidget(MaterialApp(
+        theme: buildEnclavdTheme(),
+        home: Scaffold(body: ComposeScreen(drafts: store)),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.enterText(find.byType(TextField), 'half a post');
+      await tester.pump(const Duration(milliseconds: 700));
+
+      expect(store.draft?.text, 'half a post');
+
+      // Leaving the screen saves one final time rather than clearing it.
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump();
+      expect(store.clears, 0);
+      expect(store.draft?.text, 'half a post');
     });
   });
 }

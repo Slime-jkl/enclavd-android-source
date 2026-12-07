@@ -1543,8 +1543,7 @@ class _ReplyComposer extends StatelessWidget {
                   minLines: 1,
                   maxLines: 4,
                   maxLength: 1000,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => onSend(),
+                  // Enter inserts a newline; the send button submits.
                   style: TextStyle(
                       fontSize: 14, color: context.enclavd.textPrimary),
                   cursorColor: context.enclavd.link,

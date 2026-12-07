@@ -1088,43 +1088,54 @@ class _ProfileHeader extends StatelessWidget {
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            Flexible(
-                              child: Text(
-                                profile.username,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: rankColor,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
-                                  decoration: profile.isBlocked
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                  decorationColor: rankColor,
-                                ),
+                            // Keep the name and its badges together on the
+                            // left; the menu gets its own slot pinned to the
+                            // right edge of the card on every width.
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      profile.username,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: rankColor,
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.bold,
+                                        decoration: profile.isBlocked
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                        decorationColor: rankColor,
+                                      ),
+                                    ),
+                                  ),
+                                  if (profile.personalityType != null) ...[
+                                    const SizedBox(width: 6),
+                                    PersonalityChip(
+                                      type: profile.personalityType!,
+                                    ),
+                                  ],
+                                  if (profile.warningCount > 0) ...[
+                                    const SizedBox(width: 6),
+                                    FaIcon(
+                                      FontAwesomeIcons.triangleExclamation,
+                                      color: context.enclavd.warning,
+                                      size: 14,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      '${profile.warningCount}',
+                                      style: TextStyle(
+                                        color: context.enclavd.warning,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            if (profile.personalityType != null) ...[
-                              const SizedBox(width: 6),
-                              PersonalityChip(type: profile.personalityType!),
-                            ],
-                            if (profile.warningCount > 0) ...[
-                              const SizedBox(width: 6),
-                              FaIcon(
-                                FontAwesomeIcons.triangleExclamation,
-                                color: context.enclavd.warning,
-                                size: 14,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                '${profile.warningCount}',
-                                style: TextStyle(
-                                  color: context.enclavd.warning,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
                             if (!profile.isOwn) ...[
-                              const Spacer(),
+                              const SizedBox(width: 8),
                               InkWell(
                                 onTap: () => _openMenu(context),
                                 borderRadius: BorderRadius.circular(20),

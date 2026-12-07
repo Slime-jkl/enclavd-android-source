@@ -1184,9 +1184,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     minLines: 1,
                     maxLines: 4,
                     textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.send,
                     onChanged: _onInputChanged,
-                    onSubmitted: (_) => _send(),
+                    // Enter inserts a newline; the send button submits.
                     cursorColor: palette.link,
                     // No autofillHints: they detach the IME on Android.
                     style: TextStyle(color: palette.textPrimary, fontSize: 15),

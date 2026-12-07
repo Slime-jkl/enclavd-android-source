@@ -195,12 +195,6 @@ class _FeedScreenState extends State<FeedScreen>
   // Targeted feedback banners + the personality-test alert carousel.
   FeedbackBannerList? _feedback;
 
-  // New-posts pill
-
-  int _seenMaxId = 0;
-  bool _showNewPostsPill = false;
-  int _newPostCount = 0;
-
   // Unread messages badge
   int _unreadMessages = 0;
   Timer? _unreadTimer;
@@ -634,10 +628,6 @@ class _FeedScreenState extends State<FeedScreen>
         _lastPage = page;
         _loading = false;
         _initialLoadDone = true;
-        // A fresh first page re-baselines what counts as seen.
-        _seenMaxId = feedMaxPostId(page.posts, _seenMaxId);
-        _showNewPostsPill = false;
-        _newPostCount = 0;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -741,11 +731,6 @@ class _FeedScreenState extends State<FeedScreen>
         _posts.addAll(feedAppendPosts(_posts, page.posts));
         _lastPage = page;
         _loading = false;
-        // Loaded posts are seen: raise the threshold so a refresh that
-        // drops them from the first page never re-offers them via the
-        // pill (the old code only tracked first-page maxima, so a post
-        // read deep on page 3 came back as "new" on the next pull).
-        _seenMaxId = feedMaxPostId(page.posts, _seenMaxId);
       });
     } on ApiException {
       if (!mounted) return;
@@ -763,22 +748,10 @@ class _FeedScreenState extends State<FeedScreen>
       if (playSound) SoundService.instance.action();
       return;
     }
-    // One list mutation at a time: a pull during a load-more or a pill
-    // merge would race the replace below (the pull simply re-runs later).
+    // One list mutation at a time: a pull during a load-more would race
+    // the replace below (the pull simply re-runs later).
     if (_loading) return;
     _loading = true;
-    // Delta check for the pill only: newer posts are offered, never
-    // auto-inserted.
-    FeedPage? delta;
-    try {
-      delta = await services.feed.newerThan(
-        _seenMaxId,
-        limit: AppConfig.feedPageSize,
-        surface: _surface,
-      );
-    } catch (_) {
-      delta = null; // best-effort; the full reload below still runs
-    }
     // The ranked first page replaces the list, exactly like a website reload.
     try {
       final page = await services.feed.firstPage(
@@ -786,9 +759,6 @@ class _FeedScreenState extends State<FeedScreen>
         surface: _surface,
       );
       if (!mounted) return;
-      final pillPosts = delta == null
-          ? const <Post>[]
-          : pillEligiblePosts(delta.posts, page.posts, _seenMaxId);
       setState(() {
         _posts
           ..clear()
@@ -797,9 +767,6 @@ class _FeedScreenState extends State<FeedScreen>
         _loading = false;
         _error = null;
         _initialLoadDone = true;
-        _seenMaxId = feedMaxPostId(page.posts, _seenMaxId);
-        _showNewPostsPill = pillPosts.isNotEmpty;
-        _newPostCount = pillPosts.length;
       });
       // Fresh suggestions alongside the fresh feed (server cache may have
       // been invalidated by follows elsewhere).
@@ -837,123 +804,6 @@ class _FeedScreenState extends State<FeedScreen>
     }
     // Site's action_sound on an explicit refresh; Home is silent.
     if (playSound) SoundService.instance.action();
-  }
-
-  Future<void> _loadNewPosts() async {
-    final services = _services;
-    if (services == null || _loading) return;
-    // Latest has no score cursor to merge into; a plain refresh puts the
-    // new posts at the top in chronological order.
-    if (_surface == FeedSurface.latest) {
-      await _refresh(playSound: false);
-      return;
-    }
-    FeedPage? delta;
-    try {
-      delta = await services.feed.newerThan(
-        _seenMaxId,
-        limit: AppConfig.feedPageSize,
-        surface: _surface,
-      );
-    } catch (_) {
-      delta = null;
-    }
-    if (!mounted) return;
-    if (delta == null) return; // keep the pill; the next refresh retries
-    final onList = {for (final p in _posts) p.id};
-    final fresh = [
-      for (final p in delta.posts)
-        if (p.id > _seenMaxId && !onList.contains(p.id)) p,
-    ];
-    if (fresh.isEmpty) {
-      setState(() {
-        _showNewPostsPill = false;
-        _newPostCount = 0;
-      });
-      return;
-    }
-    // The new posts land at their TRUE ranked slots, never on a fake top
-    // above the ranking: fetch keyset pages until the loaded window
-    // covers the lowest new post, then merge. The list stays a
-    // contiguous (feed_score, id) DESC prefix, so a later refresh shows
-    // exactly the same order and nothing visibly re-shuffles.
-    _loading = true;
-    final pending = [...fresh]..sort(feedRankCompare);
-    try {
-      final pages = <FeedPage>[];
-      var cursor = _lastPage;
-      // Bounded: a post ranked absurdly deep is not worth 6+ back-to-back
-      // fetches (capped at 5 pages per tap).
-      var guard = 0;
-      var loaded = _posts;
-      while (guard++ < 5) {
-        final tail = loaded.isEmpty ? null : loaded.last;
-        // The lowest pending post fits inside the loaded window already.
-        if (tail != null && feedRankCompare(pending.last, tail) <= 0) break;
-        if (cursor == null || !cursor.hasMore) break; // feed fully loaded
-        cursor = await services.feed.nextPage(
-          cursor,
-          limit: AppConfig.feedPageSize,
-          surface: _surface,
-        );
-        if (!mounted) return;
-        pages.add(cursor);
-        loaded = feedMergeRanked(loaded, cursor.posts);
-      }
-      if (!mounted) return;
-      if (loaded.isNotEmpty && feedRankCompare(pending.last, loaded.last) > 0) {
-        // Cap hit with posts still below the window: keep the window we
-        // gained (contiguous ranked rows are never wasted) and leave the
-        // pill up - a later tap or scroll reaches the rest.
-        setState(() {
-          _posts
-            ..clear()
-            ..addAll(loaded);
-          if (pages.isNotEmpty) _lastPage = pages.last;
-          _loading = false;
-          _seenMaxId = feedMaxPostId(loaded, _seenMaxId);
-        });
-        return;
-      }
-      final merged = feedMergeRanked(loaded, pending);
-      final newIds = {for (final p in fresh) p.id};
-      var topNew = -1;
-      for (var i = 0; i < merged.length; i++) {
-        if (newIds.contains(merged[i].id)) {
-          topNew = i;
-          break;
-        }
-      }
-      setState(() {
-        _posts
-          ..clear()
-          ..addAll(merged);
-        if (pages.isNotEmpty) _lastPage = pages.last;
-        _loading = false;
-        _showNewPostsPill = false;
-        _newPostCount = 0;
-        // Everything displayed counts as seen (the web marks a card seen
-        // the moment it is in the DOM).
-        _seenMaxId = feedMaxPostId(merged, _seenMaxId);
-      });
-      // New content landed in the top region: take the user there. When
-      // it sits below the fold their position is kept instead.
-      if (topNew >= 0 &&
-          topNew < 10 &&
-          _scrollController.hasClients &&
-          _scrollController.offset > 200) {
-        _scrollController.animateTo(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    } catch (_) {
-      // A mid-extend fetch failed: nothing was merged, the pill stays,
-      // and the next refresh offers the posts again.
-      if (!mounted) return;
-      setState(() => _loading = false);
-    }
   }
 
   void _jumpToTopAndRefresh() {
@@ -1774,9 +1624,6 @@ class _FeedScreenState extends State<FeedScreen>
       _lastPage = null;
       _initialLoadDone = false;
       _error = null;
-      _seenMaxId = 0;
-      _showNewPostsPill = false;
-      _newPostCount = 0;
     });
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
@@ -2024,38 +1871,10 @@ class _FeedScreenState extends State<FeedScreen>
             );
           },
         ),
-        // Pill floats above the list; hidden state keeps its entrance animation.
-        Positioned(
-          top: 8,
-          left: 0,
-          right: 0,
-          child: IgnorePointer(
-            ignoring: !_showNewPostsPill,
-            child: AnimatedSlide(
-              offset: _showNewPostsPill ? Offset.zero : const Offset(0, -0.5),
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeOut,
-              child: AnimatedOpacity(
-                opacity: _showNewPostsPill ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: Center(
-                  child: _NewPostsPill(
-                    count: _newPostCount,
-                    onTap: _loadNewPosts,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }
 }
-
-/// Highest post id seen, kept monotonic so nothing is re-offered.
-int feedMaxPostId(Iterable<Post> posts, int floor) =>
-    posts.fold<int>(floor, (m, p) => p.id > m ? p.id : m);
 
 /// newly fetched page posts not already on screen.
 List<Post> feedAppendPosts(List<Post> current, List<Post> incoming) {
@@ -2101,62 +1920,6 @@ List<Post> feedMergeRanked(List<Post> current, List<Post> incoming) {
     if (seen.add(next.id)) result.add(next);
   }
   return result;
-}
-
-/// Delta posts genuinely new: never shown (id > [seenMaxId]) and not on screen.
-List<Post> pillEligiblePosts(
-  List<Post> delta,
-  List<Post> onScreen,
-  int seenMaxId,
-) {
-  final onScreenIds = {for (final p in onScreen) p.id};
-  return [
-    for (final p in delta)
-      if (p.id > seenMaxId && !onScreenIds.contains(p.id)) p,
-  ];
-}
-
-class _NewPostsPill extends StatelessWidget {
-  const _NewPostsPill({required this.count, required this.onTap});
-
-  final int count;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final label =
-        count == 1 ? '\u{2B07} 1 new post' : '\u{2B07} $count new posts';
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Ink(
-          decoration: BoxDecoration(
-            // Primary button look: blue fill, white label.
-            color: context.enclavd.primaryButton,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: context.enclavd.primaryButtonText,
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _MaintenanceBanner extends StatelessWidget {
