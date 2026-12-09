@@ -23,7 +23,7 @@ void main() {
     });
 
     test('keeps the gutters fixed while the rails absorb extra width', () {
-      for (final width in <double>[820, 900, 1055, 1056, 1200, 1440, 1920]) {
+      for (final width in <double>[800, 900, 935, 936, 1200, 1440, 1920]) {
         final layout = feedColumnLayoutFor(width);
         final railCount =
             (layout.hasLeftRail ? 1 : 0) + (layout.hasRightRail ? 1 : 0);
@@ -33,41 +33,35 @@ void main() {
             layout.pagePadding * 2;
 
         expect(used, closeTo(width, 0.001), reason: 'at $width');
-        expect(layout.feedWidth, lessThanOrEqualTo(560),
-            reason: 'feed cap at $width');
+        expect(layout.feedWidth, lessThanOrEqualTo(560), reason: 'feed cap at $width');
       }
     });
 
-    test('adds the right rail at 820 and the left rail at 1056', () {
-      final oneColumn = feedColumnLayoutFor(819);
-      expect(oneColumn.hasLeftRail, isFalse);
-      expect(oneColumn.hasRightRail, isFalse);
-      expect(oneColumn.feedWidth, 560);
+    test('keeps 768dp phone shell rail-free and adds rail at 800dp', () {
+      final phone = feedColumnLayoutFor(768);
+      expect(phone.hasLeftRail, isFalse);
+      expect(phone.hasRightRail, isFalse);
 
-      final twoColumns = feedColumnLayoutFor(820);
-      expect(twoColumns.hasLeftRail, isFalse);
-      expect(twoColumns.hasRightRail, isTrue);
-      expect(twoColumns.feedWidth, 560);
-      expect(twoColumns.railWidth, 220);
+      final tablet = feedColumnLayoutFor(800);
+      expect(tablet.hasLeftRail, isFalse);
+      expect(tablet.hasRightRail, isTrue);
+      expect(tablet.feedWidth, 560);
+      expect(tablet.railWidth, 200);
+    });
 
-      final almostThree = feedColumnLayoutFor(1055);
+    test('adds the left rail when both 560 and two 160dp rails fit', () {
+      final almostThree = feedColumnLayoutFor(935);
       expect(almostThree.hasLeftRail, isFalse);
       expect(almostThree.hasRightRail, isTrue);
-      expect(almostThree.railWidth, 455);
 
-      final threeColumns = feedColumnLayoutFor(1056);
+      final threeColumns = feedColumnLayoutFor(936);
       expect(threeColumns.hasLeftRail, isTrue);
       expect(threeColumns.hasRightRail, isTrue);
       expect(threeColumns.feedWidth, 560);
-      expect(threeColumns.railWidth, 220);
+      expect(threeColumns.railWidth, 160);
     });
 
-    test('centres a capped feed on tablets and fills narrow phones', () {
-      final tablet = feedColumnLayoutFor(768);
-      expect(tablet.feedWidth, 560);
-      expect(tablet.hasLeftRail, isFalse);
-      expect(tablet.hasRightRail, isFalse);
-
+    test('fills narrow phones', () {
       final phone = feedColumnLayoutFor(400);
       expect(phone.feedWidth, 400);
       expect(phone.railWidth, 0);

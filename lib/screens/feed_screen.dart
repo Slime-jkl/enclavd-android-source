@@ -58,7 +58,7 @@ import 'votes_screen.dart';
 const double _feedColumnMaxWidth = 560;
 
 /// A rail never shrinks below this; that is what drives the breakpoints.
-const double _railMinWidth = 220;
+const double _railMinWidth = 160;
 
 /// The whitespace between the feed and either rail. Fixed at every width.
 const double _columnGap = 16;
@@ -66,8 +66,9 @@ const double _columnGap = 16;
 const double _pagePadding = 12;
 
 /// The exact fit for the capped feed plus one minimum-width rail.
-const double _twoColumnWidth =
-    _feedColumnMaxWidth + _railMinWidth + _columnGap + _pagePadding * 2;
+/// A 600dp 7" tablet gets a compact 400dp feed and a 160dp rail rather
+/// than the phone shell; the rail stays usable at that width.
+const double _twoColumnWidth = 800;
 
 /// The exact fit for the capped feed with a minimum-width rail on each side.
 /// At this width both menus are already usable; no extra breathing room is
@@ -581,23 +582,6 @@ class _FeedScreenState extends State<FeedScreen>
   Future<void> _openNotifications() async {
     final services = _services;
     if (services == null) return;
-    if (_isDesktop) {
-      // Desktop: the bell drops its list down as a panel instead of
-      // replacing the whole window with a screen.
-      await showDesktopPopover(
-        context: context,
-        anchorKey: _bellAnchorKey,
-        width: 400,
-        maxHeight: 560,
-        child: NotificationsScreen(
-          notifications: services.notifications,
-          realtime: services.realtime,
-          embedded: true,
-        ),
-      );
-      if (mounted) _loadNotifUnread();
-      return;
-    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NotificationsScreen(
