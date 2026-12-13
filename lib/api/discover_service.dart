@@ -25,6 +25,8 @@ class MiniProfile {
     required this.rank,
     required this.isActive,
     this.personalityType,
+    this.prestige = 0,
+    this.dateCreated,
   });
 
   final int id;
@@ -34,6 +36,12 @@ class MiniProfile {
   final bool isActive;
   final String? personalityType;
 
+  /// Reputation score (Top Prestige ranking).
+  final int prestige;
+
+  /// Signup timestamp (Newest Members "N ago" stamp).
+  final String? dateCreated;
+
   factory MiniProfile.fromJson(Map<String, dynamic> json) => MiniProfile(
         id: (json['id'] as num?)?.toInt() ?? 0,
         username: json['username'] as String? ?? '',
@@ -41,6 +49,8 @@ class MiniProfile {
         rank: json['rank'] as String? ?? 'Member',
         isActive: (json['is_active'] as String? ?? 'true') == 'true',
         personalityType: json['personality_type'] as String?,
+        prestige: (json['prestige'] as num?)?.toInt() ?? 0,
+        dateCreated: json['date_created'] as String?,
       );
 }
 

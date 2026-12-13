@@ -582,6 +582,23 @@ class _FeedScreenState extends State<FeedScreen>
   Future<void> _openNotifications() async {
     final services = _services;
     if (services == null) return;
+    if (_isDesktop) {
+      // Desktop/tablet: the bell drops its list down as a panel instead of
+      // replacing the whole window with a screen.
+      await showDesktopPopover(
+        context: context,
+        anchorKey: _bellAnchorKey,
+        width: 400,
+        maxHeight: 560,
+        child: NotificationsScreen(
+          notifications: services.notifications,
+          realtime: services.realtime,
+          embedded: true,
+        ),
+      );
+      if (mounted) _loadNotifUnread();
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NotificationsScreen(
