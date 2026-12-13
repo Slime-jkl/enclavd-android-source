@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'api_client.dart';
 import 'site_config_service.dart';
 import '../config/app_config.dart';
@@ -342,7 +344,7 @@ class AuthService {
       onUser?.call(current);
       return current;
     } on ApiException catch (e) {
-      print('auth.me: ApiException status=${e.status} message=${e.message}');
+      debugPrint('auth.me: ApiException status=${e.status} message=${e.message}');
       if (e.status == 401) {
         onSignedOut?.call();
         return null;

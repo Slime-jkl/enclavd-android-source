@@ -2,16 +2,9 @@
 <br />
 Stop broadcasting into the void. Enclavd is a social network built on compatibility. Take a personality quiz, get matched with people on your wavelength, and connect through a feed built around who you actually are.
 <br />
-<b>CORE PRINCIPLES</b>
 <b>Personality Types:</b> Your feed is filtered by personality. Find people who are on the same frequency.
 <b>Quality Content:</b> We maintain high quality standards for content, removing spam and curating the feed.
 <b>Clean Interface:</b> A clean, stripped-back design built for focus, with nothing competing for your attention.
-<br />
-<b>WHO ENCLAVD IS FOR</b>
-<br />
-- You're tired of social media feeds.
-- You're looking for real conversations.
-- You'd rather join through a trusted network than scroll past bots.
 <br />
 Enclavd is a social network for people who want depth over reach.
 <br />

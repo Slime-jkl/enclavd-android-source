@@ -6,7 +6,9 @@ import '../api/discover_service.dart';
 import '../api/social_service.dart';
 import '../config/app_config.dart';
 import '../theme/enclavd_theme.dart';
+import '../utils/db_time.dart';
 import 'enclavd_avatar.dart';
+import 'personality_chip.dart';
 import 'ui/app_surface.dart';
 
 /// Left-hand rail for the wide (desktop) feed: the website's "Popular
@@ -60,6 +62,8 @@ class FeedDiscoverRail extends StatelessWidget {
                         username: u.username,
                         avatarPath: u.profilePictureUrl,
                         rank: u.rank,
+                        personalityType: u.personalityType,
+                        trailing: _PrestigeScore(prestige: u.prestige),
                       ))
                   .toList(),
               onOpenProfile,
@@ -144,6 +148,8 @@ class FeedSuggestionsRail extends StatelessWidget {
                         username: u.username,
                         avatarPath: u.profilePictureUrl,
                         rank: u.rank,
+                        personalityType: u.personalityType,
+                        trailing: _AgoStamp(date: u.dateCreated),
                       ))
                   .toList(),
               onOpenProfile,
@@ -214,6 +220,8 @@ class FeedTabletRail extends StatelessWidget {
                         username: u.username,
                         avatarPath: u.profilePictureUrl,
                         rank: u.rank,
+                        personalityType: u.personalityType,
+                        trailing: _AgoStamp(date: u.dateCreated),
                       ))
                   .toList(),
               onOpenProfile,
@@ -249,6 +257,8 @@ class FeedTabletRail extends StatelessWidget {
                         username: u.username,
                         avatarPath: u.profilePictureUrl,
                         rank: u.rank,
+                        personalityType: u.personalityType,
+                        trailing: _PrestigeScore(prestige: u.prestige),
                       ))
                   .toList(),
               onOpenProfile,
@@ -306,6 +316,7 @@ class _RailPerson {
     required this.username,
     required this.rank,
     this.avatarPath,
+    this.personalityType,
     this.note,
     this.trailing,
   });
@@ -314,6 +325,7 @@ class _RailPerson {
   final String username;
   final String rank;
   final String? avatarPath;
+  final String? personalityType;
   final String? note;
   final Widget? trailing;
 }
@@ -345,16 +357,26 @@ class _PersonTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    person.username,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.2,
-                      fontWeight: FontWeight.w500,
-                      color: theme.rankName(person.rank),
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          person.username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.2,
+                            fontWeight: FontWeight.w500,
+                            color: theme.rankName(person.rank),
+                          ),
+                        ),
+                      ),
+                      if (person.personalityType != null) ...[
+                        const SizedBox(width: 5),
+                        PersonalityChip(type: person.personalityType!),
+                      ],
+                    ],
                   ),
                   if (person.note != null) ...[
                     const SizedBox(height: 2),
@@ -381,6 +403,70 @@ class _PersonTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Compact prestige score: star + number, right-aligned in the rail row.
+class _PrestigeScore extends StatelessWidget {
+  const _PrestigeScore({required this.prestige});
+
+  final int prestige;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.enclavd;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FaIcon(
+          FontAwesomeIcons.solidStar,
+          size: 9,
+          color: theme.textSecondary,
+        ),
+        const SizedBox(width: 3),
+        Text(
+          '$prestige',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: theme.textSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "N ago" signup stamp for Newest members (empty when the server predates it).
+class _AgoStamp extends StatelessWidget {
+  const _AgoStamp({required this.date});
+
+  final String? date;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _agoLabel(date);
+    if (label == null) return const SizedBox.shrink();
+    return Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        color: context.enclavd.textSecondary,
+      ),
+    );
+  }
+}
+
+String? _agoLabel(String? dbDateTime) {
+  if (dbDateTime == null || dbDateTime.trim().isEmpty) return null;
+  final parsed = parseDbTime(dbDateTime);
+  if (parsed == null) return null;
+  final diff = DateTime.now().difference(parsed);
+  if (diff.inSeconds < 60) return 'now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays < 30) return '${diff.inDays}d ago';
+  if (diff.inDays < 365) return '${diff.inDays ~/ 30}mo ago';
+  return '${diff.inDays ~/ 365}y ago';
 }
 
 /// Compact follow button for the rail (blue primary, same scheme as the

@@ -601,7 +601,7 @@ class ApiClient {
       body = jsonEncode(jsonBody);
     }
 
-    print('webhttp: ${method} ${uri.toString()}');
+    debugPrint('webhttp: $method ${uri.toString()}');
     final WebReply reply;
     try {
       reply = await webHttpRequest(
@@ -612,10 +612,10 @@ class ApiClient {
         timeout: _requestTimeout,
       );
     } catch (e) {
-      print('webhttp: request threw ${e.runtimeType}: $e');
+      debugPrint('webhttp: request threw ${e.runtimeType}: $e');
       rethrow;
     }
-    print('webhttp: reply ${reply.status} ${reply.finalUrl}');
+    debugPrint('webhttp: reply ${reply.status} ${reply.finalUrl}');
 
     String? location;
     final requested = uri.path.isEmpty ? '/' : uri.path;
