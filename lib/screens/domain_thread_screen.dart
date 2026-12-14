@@ -156,6 +156,7 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
   void initState() {
     super.initState();
     trackScreen('/thread');
+    trackEvent('thread_open', props: {'post_id': widget.postId});
     _load();
   }
 
@@ -311,6 +312,10 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
         parentCommentId: quote?.id,
       );
       if (!mounted) return;
+      trackEvent(quote != null ? 'reply_created' : 'comment_created', props: {
+        'post_id': widget.postId,
+        'comment_id': comment.id,
+      });
       setState(() {
         // Append locally (the tree places the reply under its root on
         // the next build) instead of refetching, so the fresh reply
@@ -379,6 +384,10 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
     try {
       final result = await _social.toggleCommentLike(reply.id);
       if (!mounted) return;
+      trackEvent('comment_liked', props: {
+        'comment_id': reply.id,
+        'liked': result.liked,
+      });
       final current = _replies.firstWhere(
         (r) => r.id == reply.id,
         orElse: () => reply,
@@ -805,6 +814,10 @@ class _ForumPostCardState extends State<_ForumPostCard>
     try {
       final result = await widget.social.toggleLike(post.id);
       if (!mounted) return;
+      trackEvent('post_liked', props: {
+        'post_id': post.id,
+        'liked': result.liked,
+      });
       setState(() {
         _liked = result.liked;
         _likeCount = result.likeCount;

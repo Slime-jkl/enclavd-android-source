@@ -76,6 +76,9 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     setState(() => _creating = true);
     try {
       final created = await _invitations.create();
+      trackEvent('invitation_created', props: {
+        'invite_count': created.inviteCount,
+      });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Invitation created - valid for 30 days'),

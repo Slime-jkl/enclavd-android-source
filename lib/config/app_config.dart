@@ -6,7 +6,8 @@
 /// values, so a bare build always produces a sane build.
 library;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 class AppConfig {
   AppConfig._();
@@ -77,28 +78,48 @@ class AppConfig {
   static const Duration uploadTimeout = Duration(seconds: 90);
   static const int httpClientRetries = 2; // transient network failures
 
-  /// The app's own self-hosted analytics; app screens land in the same dashboard
-  /// as web pages.
-  static const String analyticsEndpoint =
-      'https://enclavd.com:2000/api/event';
+  /// Version reported with analytics events (keep in step with pubspec.yaml).
+  static const String appVersion = '2.5.1';
 
-  /// The analytics site the events belong to (the site's data-domain).
+  /// Explicit platform name reported with every analytics event, so
+  /// android / ios / windows / linux / macos / web are distinguishable from
+  /// the store flavor (play / fdroid / dev). Override with
+  /// --dart-define=ENCLAVD_PLATFORM=... when a build targets a custom shell.
+  static String get platformName {
+    const override = String.fromEnvironment('ENCLAVD_PLATFORM');
+    if (override.isNotEmpty) return override;
+    if (kIsWeb) return 'web';
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+        return 'android';
+      case TargetPlatform.iOS:
+        return 'ios';
+      case TargetPlatform.windows:
+        return 'windows';
+      case TargetPlatform.linux:
+        return 'linux';
+      case TargetPlatform.macOS:
+        return 'macos';
+      case TargetPlatform.fuchsia:
+        return 'fuchsia';
+    }
+  }
+
+  /// The analytics site the app events belong to (the site's data-domain).
   static const String analyticsDomain = 'enclavd.com';
 
-  /// Analytics silently drops events whose UA is not browser-like. This
-  /// PINNED Chrome/124 string (what the old WebView wrapper always sent)
-  /// passes the bot filter and keeps the same visitor identity for the
-  /// same phone across app versions.
-  static const String analyticsUserAgent =
-      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
-
-  /// Mirror endpoint for the same analytics events: the site's
-  /// api/v1/app_events bridge forwards them into Grafana/Loki
-  /// (service_name=android-app). Anonymous, fire-and-forget, rate
-  /// limited server-side; the app never waits on it.
+  /// Batched analytics ingress: our own api/v1/app_events endpoint stores
+  /// events in the app-analytics tables (visible in Admin → App Analytics).
+  /// The app queues events locally and uploads them in batches on its own
+  /// schedule, so this endpoint sees one request per minute per device, not
+  /// one per event.
   static const String appEventsEndpoint =
       'https://enclavd.com/api/v1/app_events';
+
+  /// How often a device uploads queued analytics while it has events.
+  /// Requests are jittered and backed off on failure; leaving the app also
+  /// triggers a flush.
+  static const Duration analyticsFlushInterval = Duration(seconds: 60);
 
   static const int feedPageSize = 10; // matches api/v1 default limit range
   static const int feedFetchBeyond = 2; // pages fetched ahead of the fold

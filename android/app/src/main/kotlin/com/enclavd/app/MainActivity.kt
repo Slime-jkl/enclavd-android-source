@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val KEEP_ALIVE_CHANNEL = "enclavd/keepalive"
+        const val DEVICE_INFO_CHANNEL = "enclavd/device_info"
         const val PREFS_NAME = "enclavd_keepalive"
         const val PREFS_ENABLED = "enabled"
     }
@@ -57,6 +58,31 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEVICE_INFO_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getDeviceInfo" -> {
+                    val density = resources.displayMetrics.density
+                    val shortestDp = minOf(
+                        resources.displayMetrics.widthPixels,
+                        resources.displayMetrics.heightPixels,
+                    ) / density
+                    val model = listOf(Build.MANUFACTURER, Build.MODEL)
+                        .filter { !it.isNullOrBlank() }
+                        .joinToString(" ")
+                    result.success(
+                        mapOf(
+                            "model" to model,
+                            "osVersion" to "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                            "deviceClass" to if (shortestDp >= 600f) "tablet" else "phone",
+                        )
+                    )
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             KEEP_ALIVE_CHANNEL

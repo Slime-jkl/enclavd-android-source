@@ -32,6 +32,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool? _notificationsEnabled; // null until loaded
   bool? _socialNotificationsEnabled; // null until loaded
   bool? _keepAliveEnabled; // null until loaded
+  bool? _analyticsEnabled; // null until loaded (or when analytics is off)
   bool? _osBlocked; // null until checked; true = OS denies notifications
 
   @override
@@ -68,6 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _notificationsEnabled = notifications;
       _socialNotificationsEnabled = social;
       _keepAliveEnabled = keepAlive;
+      _analyticsEnabled = AnalyticsService.instance?.isEnabled;
     });
     await _refreshOsBlocked();
   }
@@ -108,6 +110,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _toggleKeepAlive(bool enabled) async {
     setState(() => _keepAliveEnabled = enabled);
     await BackgroundKeepAlive.setEnabled(enabled);
+  }
+
+  Future<void> _toggleAnalytics(bool enabled) async {
+    setState(() => _analyticsEnabled = enabled);
+    await AnalyticsService.instance?.setEnabled(enabled);
   }
 
   Future<void> _toggleLightMode(bool enabled) async {
@@ -271,6 +278,28 @@ class _SettingsScreenState extends State<SettingsScreen>
                             '"Enclavd" notice while active)'),
                       ),
               ),
+              if (AnalyticsService.instance != null) ...[
+                const SizedBox(height: 10),
+                Material(
+                  color: context.enclavd.card,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: context.enclavd.border),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SwitchListTile(
+                    value: _analyticsEnabled ?? true,
+                    onChanged: _toggleAnalytics,
+                    activeTrackColor: context.enclavd.primaryButton,
+                    secondary: FaIcon(FontAwesomeIcons.chartLine,
+                        color: context.enclavd.link, size: 18),
+                    title: const Text('Usage analytics'),
+                    subtitle: const Text(
+                        'Share anonymous screen and feature usage so we can '
+                        'improve the app. Never message or search text.'),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               // OS-level denial (Android 13+): the toggle can be ON while
               // the system silently drops everything.

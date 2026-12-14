@@ -314,6 +314,7 @@ class _ComposeScreenState extends State<ComposeScreen>
           content: content,
           originalContent: post.content,
         );
+        trackEvent('post_edited', props: {'post_id': post.id});
       } else {
         await services.posts.createPost(
           content: content,
@@ -323,6 +324,7 @@ class _ComposeScreenState extends State<ComposeScreen>
                   name: 'edited.jpg', mimeType: 'image/jpeg'),
           ],
         );
+        trackEvent('post_created', props: {'images': _slides.length});
         // Site: action_sound when a new post is successfully created.
         SoundService.instance.action();
         _discardDraftOnDispose = true;
