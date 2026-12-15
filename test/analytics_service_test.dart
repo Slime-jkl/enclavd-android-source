@@ -4,139 +4,247 @@ import 'dart:io';
 import 'package:enclavd/services/analytics_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// AnalyticsService against a REAL local HttpServer. The service must POST
-/// the exact wire format script.js uses (text/plain JSON {n,u,d,r,p}).
+/// AnalyticsService against a REAL local HttpServer. The service must queue
+/// events locally and upload whole batches as JSON to api/v1/app_events.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late HttpServer server;
   late List<HttpRequest> requests;
-  late List<String> bodies;
+  late List<Map<String, dynamic>> bodies;
+  late int responseStatus;
+  late Directory tempDir;
 
   setUp(() async {
+    // flutter_test replaces HttpClient with a mock that answers 400; these
+    // tests exercise the real socket path against a loopback server.
+    HttpOverrides.global = null;
+    SharedPreferences.setMockInitialValues({});
     requests = [];
     bodies = [];
+    responseStatus = HttpStatus.ok;
+    tempDir = await Directory.systemTemp.createTemp('enclavd_analytics_test');
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) async {
       requests.add(req);
-      bodies.add(await utf8.decoder.bind(req).join());
-      req.response.statusCode = HttpStatus.accepted;
+      final raw = await utf8.decoder.bind(req).join();
+      bodies.add(jsonDecode(raw) as Map<String, dynamic>);
+      req.response.statusCode = responseStatus;
       await req.response.close();
     });
   });
 
   tearDown(() async {
     await server.close(force: true);
+    if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  AnalyticsService service() => AnalyticsService(
-        endpoint: 'http://127.0.0.1:${server.port}/api/event',
-        domain: 'enclavd.com',
-        userAgent: appAnalyticsUa,
-      );
-
-  Future<Map<String, dynamic>> lastBody() async {
-    for (var i = 0; i < 50 && requests.isEmpty; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(requests, isNotEmpty, reason: 'request never arrived');
-    return jsonDecode(bodies.last) as Map<String, dynamic>;
+  Future<AnalyticsService> service({String? name}) async {
+    final s = AnalyticsService(
+      endpoint: 'http://127.0.0.1:${server.port}/api/v1/app_events',
+      domain: 'enclavd.com',
+      userAgent: 'EnclavdNative/2.5.1',
+      appVersion: '2.5.1',
+      flavor: 'play',
+      platform: 'android',
+      observeLifecycle: false,
+      supportDirectory: () async => tempDir,
+      queueFile: File('${tempDir.path}/${name ?? 'queue'}.json'),
+    );
+    await s.start(schedule: false);
+    return s;
   }
 
-  test('pageview posts the site script\'s exact wire format', () async {
-    service().pageview('/feed');
-    final body = await lastBody();
+  Future<void> settle([int ms = 80]) =>
+      Future<void>.delayed(Duration(milliseconds: ms));
 
-    expect(requests.last.method, 'POST');
-    expect(requests.last.uri.path, '/api/event');
-    expect(requests.last.headers.contentType?.mimeType, 'text/plain');
-    expect(requests.last.headers.value(HttpHeaders.userAgentHeader),
-        appAnalyticsUa);
-    expect(body, {
-      'n': 'pageview',
-      'u': 'https://enclavd.com/feed',
-      'd': 'enclavd.com',
-      'r': null,
-    });
-  });
+  List<Map<String, dynamic>> lastEvents() =>
+      (bodies.last['events'] as List).cast<Map<String, dynamic>>();
 
-  test('pageview uses the caller\'s site-style path', () async {
-    final a = service();
-    a.pageview('/profile');
-    final body = await lastBody();
-    expect(body['u'], 'https://enclavd.com/profile');
-    expect(body['n'], 'pageview');
-  });
+  test('events stay local until flush and arrive as one JSON batch', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    s.event('post_like', props: {'post_id': 42, 'liked': true});
+    s.event('comment_created', props: {'post_id': 42});
+    await settle();
+    expect(requests, isEmpty, reason: 'nothing should leave before a flush');
 
-  test('custom event carries props in the p field', () async {
-    final a = service();
-    a.event('Post created', props: {'has_image': true});
-    final body = await lastBody();
-    expect(body['n'], 'Post created');
-    expect(body['p'], {'has_image': true});
-  });
-
-  test('custom event without props has no p field', () async {
-    final a = service();
-    a.event('Signup');
-    final body = await lastBody();
-    expect(body['n'], 'Signup');
-    expect(body.containsKey('p'), isFalse);
-  });
-
-  test('debounce: same path within window sends once', () async {
-    final a = service();
-    a.pageview('/feed');
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    a.pageview('/feed');
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await s.flush();
     expect(requests.length, 1);
+    final req = requests.single;
+    expect(req.method, 'POST');
+    expect(req.uri.path, '/api/v1/app_events');
+    expect(req.headers.contentType?.mimeType, 'application/json');
+    final events = lastEvents();
+    expect(events.map((e) => e['n']), ['post_like', 'comment_created']);
+    final first = events.first;
+    expect(first['p'], {'post_id': 42, 'liked': true});
+    expect(first['ts'], isA<int>());
+    expect(first['sid'], isA<String>());
+    expect(first['aid'], isA<String>());
+    expect(first['v'], '2.5.1');
+    expect(first['fl'], 'play');
+    expect(first['pl'], 'android');
+    expect(first['d'], 'enclavd.com');
+    expect(first['u'], 'https://enclavd.com/');
   });
 
-  test('different paths always send', () async {
-    final a = service();
-    a.pageview('/feed');
-    a.pageview('/articles');
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+  test('pageview is enriched, debounced and closed with dwell', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    s.pageview('/feed');
+    s.pageview('/feed'); // duplicate within debounce window
+    s.pageview('/profile');
+    s.pageview('/profile'); // same screen, keep dwell
+    await s.flush();
+
+    final events = lastEvents();
+    expect(events.map((e) => e['n']), ['pageview', 'screen_exit', 'pageview']);
+    expect(events[0]['u'], 'https://enclavd.com/feed');
+    expect(events[0]['p']['screen'], '/feed');
+    expect(events[1]['p']['screen'], '/feed');
+    expect(events[1]['p']['dwell_ms'], greaterThanOrEqualTo(0));
+    expect(events[2]['u'], 'https://enclavd.com/profile');
+  });
+
+  test('custom event rejects bad names and non-scalar props', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    s.event('bad name!');
+    s.event('good_event', props: {
+      'ok': 'yes',
+      'count': 3,
+      'nested': {'a': 1},
+      'list': [1, 2],
+    });
+    await s.flush();
+    final events = lastEvents();
+    expect(events.map((e) => e['n']), ['good_event']);
+    expect(events.single['p'], {'ok': 'yes', 'count': 3});
+  });
+
+  test('queue survives a failed upload and retries later', () async {
+    responseStatus = HttpStatus.internalServerError;
+    final s = await service();
+    addTearDown(s.dispose);
+    s.event('post_like', props: {'post_id': 7});
+    await s.flush();
+    expect(requests.length, 1);
+    expect(requests.first.headers.contentType?.mimeType, 'application/json');
+
+    responseStatus = HttpStatus.ok;
+    await s.flush(force: true);
     expect(requests.length, 2);
+    expect(lastEvents().single['n'], 'post_like');
   });
 
-  test('a failed request never throws (fire-and-forget)', () async {
-    final a = AnalyticsService(
-      endpoint: 'http://127.0.0.1:1/api/event', // nothing listens
-      domain: 'enclavd.com',
-      userAgent: appAnalyticsUa,
-    );
-    a.pageview('/feed'); // must not throw / crash
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(true, isTrue); // reached here = silent no-op
+  test('queued events persist to disk and are sent after restart', () async {
+    responseStatus = HttpStatus.internalServerError;
+    final first = await service(name: 'persist');
+    first.event('offline_event', props: {'n': 1});
+    await first.flush();
+    await first.dispose();
+
+    responseStatus = HttpStatus.ok;
+    final second = await service(name: 'persist');
+    addTearDown(second.dispose);
+    await second.flush();
+    expect(lastEvents().single['n'], 'offline_event');
+  });
+
+  test('flush drains large queues in bounded batches', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    for (var i = 0; i < 120; i++) {
+      s.event('evt', props: {'i': i});
+    }
+    await s.flush();
+    expect(requests.length, 3);
+    expect(lastEvents(), isNotEmpty);
+    final counts = bodies.map((b) => (b['events'] as List).length).toList();
+    expect(counts, [50, 50, 20]);
+  });
+
+  test('opt-out clears the queue and ignores new events', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    s.event('before_opt_out');
+    await s.setEnabled(false);
+    expect(s.isEnabled, isFalse);
+    s.event('after_opt_out');
+    await s.flush(force: true);
+    expect(requests, isEmpty);
+  });
+
+  test('error events are queued without breaking the UI', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    s.error('boom', stack: 'trace', screen: '/feed');
+    await s.flush();
+    final event = lastEvents().single;
+    expect(event['n'], 'app_error');
+    expect(event['p']['message'], 'boom');
+    expect(event['p']['stack'], 'trace');
+    expect(event['p']['screen'], '/feed');
+  });
+
+  test('lifecycle emits session start, screen dwell and background', () async {
+    final s = await service();
+    addTearDown(s.dispose);
+    s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    s.pageview('/feed');
+    s.didChangeAppLifecycleState(AppLifecycleState.paused);
+    // Leaving the app kicks off its own flush; wait for that upload.
+    for (var i = 0; i < 50 && bodies.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    final names = lastEvents().map((e) => e['n']).toList();
+    expect(names, ['app_open', 'pageview', 'screen_exit', 'app_background']);
+    final background = lastEvents().last;
+    expect(background['p']['foreground_ms'], greaterThanOrEqualTo(0));
   });
 
   group('AnalyticsRouteObserver', () {
     test('tracks named routes as pageviews', () async {
-      AnalyticsService.instance = service();
-      addTearDown(() => AnalyticsService.instance = null);
+      final s = await service();
+      addTearDown(() async {
+        await s.dispose();
+        AnalyticsService.instance = null;
+      });
+      AnalyticsService.instance = s;
       final observer = AnalyticsRouteObserver();
       final route = MaterialPageRoute<void>(
         builder: (_) => const SizedBox.shrink(),
         settings: const RouteSettings(name: '/feed'),
       );
       observer.didPush(route, null);
-      final body = await lastBody();
-      expect(body['u'], 'https://enclavd.com/feed');
+      await s.flush();
+      expect(lastEvents().single['u'], 'https://enclavd.com/feed');
     });
 
-    test('ignores unnamed routes (screens track themselves)', () {
+    test('ignores unnamed routes (screens track themselves)', () async {
+      final s = await service();
+      addTearDown(s.dispose);
+      AnalyticsService.instance = s;
+      addTearDown(() => AnalyticsService.instance = null);
       final observer = AnalyticsRouteObserver();
       final route = MaterialPageRoute<void>(
         builder: (_) => const SizedBox.shrink(),
       );
       observer.didPush(route, null);
-      // No instance assertions: didPush on an unnamed route must not throw or fire.
+      await s.flush();
+      expect(requests, isEmpty);
     });
 
     test('pop fires a pageview for the previous route', () async {
-      AnalyticsService.instance = service();
-      addTearDown(() => AnalyticsService.instance = null);
+      final s = await service();
+      addTearDown(() async {
+        await s.dispose();
+        AnalyticsService.instance = null;
+      });
+      AnalyticsService.instance = s;
       final observer = AnalyticsRouteObserver();
       final feed = MaterialPageRoute<void>(
         builder: (_) => const SizedBox.shrink(),
@@ -149,99 +257,22 @@ void main() {
       observer.didPush(feed, null);
       observer.didPush(profile, feed);
       observer.didPop(profile, feed);
-      // pop -> previous route '/feed' pageview (the site's popstate)
-      final body = await lastBody();
-      expect(body['u'], 'https://enclavd.com/feed');
+      await s.flush();
+      final last = lastEvents().last;
+      expect(last['n'], 'pageview');
+      expect(last['u'], 'https://enclavd.com/feed');
     });
 
     test('ignores non-PageRoutes (dialogs, sheets)', () async {
-      AnalyticsService.instance = service();
+      final s = await service();
+      addTearDown(s.dispose);
+      AnalyticsService.instance = s;
       addTearDown(() => AnalyticsService.instance = null);
       final observer = AnalyticsRouteObserver();
-      // A plain (non-Page) route must NOT fire a pageview; dialogs/sheets are not pages.
       final dialog = _FakeRoute(settings: const RouteSettings(name: '/x'));
       observer.didPush(dialog, null);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await s.flush();
       expect(requests, isEmpty);
-    });
-  });
-
-  group('mirror to the site events bridge', () {
-    late HttpServer mirrorServer;
-    late List<(String, String, Map<String, dynamic>)> seen;
-
-    setUp(() async {
-      seen = [];
-      mirrorServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      mirrorServer.listen((req) async {
-        final mime = req.headers.contentType?.mimeType ?? '';
-        final body =
-            jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
-        seen.add((req.uri.path, mime, body));
-        req.response.statusCode = HttpStatus.accepted;
-        await req.response.close();
-      });
-    });
-
-    tearDown(() async {
-      await mirrorServer.close(force: true);
-    });
-
-    AnalyticsService mirrored() => AnalyticsService(
-          endpoint: 'http://127.0.0.1:${mirrorServer.port}/api/event',
-          domain: 'enclavd.com',
-          userAgent: appAnalyticsUa,
-          mirrorEndpoint:
-              'http://127.0.0.1:${mirrorServer.port}/api/v1/app_events',
-        );
-
-    Future<void> waitSeen(int count) async {
-      for (var i = 0; i < 100 && seen.length < count; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      expect(seen.length, count, reason: 'expected $count requests');
-    }
-
-    test('pageview mirrors the same payload to the bridge as JSON', () async {
-      mirrored().pageview('/feed');
-      await waitSeen(2);
-
-      final primary = seen.firstWhere((e) => e.$1 == '/api/event');
-      final mirror = seen.firstWhere((e) => e.$1 == '/api/v1/app_events');
-      expect(primary.$3, mirror.$3, reason: 'mirror must reuse the payload');
-      expect(primary.$2, 'text/plain'); // Plausible wire format
-      expect(mirror.$2, 'application/json'); // site bridge format
-      expect(mirror.$3['u'], 'https://enclavd.com/feed');
-    });
-
-    test('a dead mirror never breaks the Plausible send', () async {
-      final a = AnalyticsService(
-        endpoint: 'http://127.0.0.1:${mirrorServer.port}/api/event',
-        domain: 'enclavd.com',
-        userAgent: appAnalyticsUa,
-        mirrorEndpoint: 'http://127.0.0.1:1/api/v1/app_events', // refused
-      );
-      a.pageview('/feed'); // must not throw and must not block the primary
-      await waitSeen(1);
-      expect(seen.first.$1, '/api/event');
-    });
-
-    test('error() ships to the bridge only, never to Plausible', () async {
-      final a = mirrored();
-      a.error('boom', stack: 'trace.line1');
-      await waitSeen(1);
-
-      expect(seen.first.$1, '/api/v1/app_events');
-      expect(seen.single.$3['n'], 'app_error');
-      expect(seen.single.$3['p']['message'], 'boom');
-      expect(seen.single.$3['p']['stack'], 'trace.line1');
-    });
-
-    test('null mirrorEndpoint sends exactly one (legacy) request', () async {
-      service().pageview('/feed');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(requests.length, 1);
-      expect(requests.single.uri.path, '/api/event');
     });
   });
 }
@@ -262,7 +293,3 @@ class _FakeRoute extends TransitionRoute<dynamic> {
   @override
   bool get popGestureEnabled => false;
 }
-
-const appAnalyticsUa =
-    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 '
-    '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';

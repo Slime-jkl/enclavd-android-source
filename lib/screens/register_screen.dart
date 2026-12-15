@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/auth_service.dart';
+import '../services/analytics_service.dart';
 import '../api/site_config_service.dart';
 import '../api/api_client.dart';
 import '../config/app_config.dart';
@@ -45,7 +46,8 @@ class _GeoCountry {
 }
 
 class _GeoCity {
-  const _GeoCity({required this.id, required this.name, required this.regionId});
+  const _GeoCity(
+      {required this.id, required this.name, required this.regionId});
 
   final int id;
   final String name;
@@ -215,6 +217,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
       if (!mounted) return;
       if (result.submitted) {
+        trackEvent('register_submitted', props: {
+          'invited': _invitation.text.trim().isNotEmpty,
+        });
         // Accepted: email verification decides the next step; the email
         // rides along so the verify screen can resend the link.
         if (result.requiresEmailVerification || _requireEmailVerification) {
@@ -401,7 +406,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final palette = context.enclavd;
     return Text.rich(
       TextSpan(
-        style: TextStyle(fontSize: 13, height: 1.35, color: palette.textPrimary),
+        style:
+            TextStyle(fontSize: 13, height: 1.35, color: palette.textPrimary),
         children: [
           TextSpan(text: prefix),
           TextSpan(
@@ -675,11 +681,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         textInputAction: TextInputAction.done,
                         errorText: _fieldErrors['captcha'],
                         onFieldSubmitted: (_) => _submit(),
-                        validator: (_) =>
-                            (_rl?.captchaRequired ?? false) &&
-                                    _captcha.text.trim().isEmpty
-                                ? 'Answer the question above'
-                                : null,
+                        validator: (_) => (_rl?.captchaRequired ?? false) &&
+                                _captcha.text.trim().isEmpty
+                            ? 'Answer the question above'
+                            : null,
                       ),
                     ],
                   ),
@@ -801,7 +806,8 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
     final palette = context.enclavd;
     final filtered = widget.cities
         .where((c) =>
-            _query.isEmpty || c.name.toLowerCase().contains(_query.toLowerCase()))
+            _query.isEmpty ||
+            c.name.toLowerCase().contains(_query.toLowerCase()))
         .toList();
     return Column(
       children: [

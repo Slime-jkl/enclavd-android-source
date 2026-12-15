@@ -38,6 +38,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   void initState() {
     super.initState();
     trackScreen('/post');
+    trackEvent('post_open', props: {'post_id': widget.postId});
     _load();
   }
 

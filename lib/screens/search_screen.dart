@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../api/search_service.dart';
 import '../config/app_config.dart';
+import '../services/analytics_service.dart';
 import '../theme/enclavd_theme.dart';
 import '../utils/content_spans.dart'; // plainEmojiSpans
 import '../widgets/enclavd_avatar.dart';
@@ -111,6 +112,10 @@ class _SearchScreenState extends State<SearchScreen> {
     });
     try {
       final results = await widget.search.search(trimmed);
+      // Never send the query text itself; only whether it found anything.
+      trackEvent('search_performed', props: {
+        'result_count': results.length,
+      });
       if (!mounted || seq != _requestSeq) return;
       setState(() {
         _results = results;

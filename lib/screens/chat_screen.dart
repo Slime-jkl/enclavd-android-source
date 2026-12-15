@@ -463,6 +463,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final messageId =
           await widget.messages.send(widget.conversationId, payload);
+      trackEvent('message_sent', props: {'is_reply': replyTo != null});
       if (!mounted) return;
       // Server-authoritative append; the next poll replaces it with the DB row.
       final sent = ChatMessage(

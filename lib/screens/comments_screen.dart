@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart'; // friendlyErrorText
 import '../api/feed_service.dart'; // Post
 import '../api/social_service.dart';
+import '../services/analytics_service.dart';
 import '../main.dart';
 import '../theme/enclavd_theme.dart';
 import '../widgets/ui/desktop_frame.dart';
@@ -244,6 +245,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
   Future<void> _sendComment() async {
     final content = _commentController.text.trim();
     if (content.isEmpty || !_commentLock.begin()) return;
+    final isReply = _replyTarget != null;
     setState(() {
       // Optimistic: bump now, server total corrects on success.
       _commentCount += 1;
@@ -254,6 +256,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
         content,
         parentCommentId: _replyTarget?.id,
       );
+      trackEvent('comment_created', props: {
+        'post_id': widget.postId,
+        'is_reply': isReply,
+      });
       if (!mounted) return;
       setState(() {
         // Newest first (server order). A retried send answers with the

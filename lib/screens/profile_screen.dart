@@ -406,6 +406,10 @@ class _ProfileScreenState extends State<ProfileScreen>
     setState(() => _followBusy = true);
     try {
       final result = await _services.profile.toggleFollow(profile.id);
+      trackEvent('follow_toggled', props: {
+        'user_id': profile.id,
+        'following': result.following,
+      });
       if (!mounted) return;
       setState(() {
         _profile = profile.copyWith(

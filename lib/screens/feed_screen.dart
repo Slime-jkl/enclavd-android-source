@@ -889,6 +889,7 @@ class _FeedScreenState extends State<FeedScreen>
     _services?.realtime.dispose();
     final services = await AppServices.create();
     await services.auth.logout();
+    trackEvent('logout');
     if (!mounted) return;
     Navigator.of(context)
         .pushNamedAndRemoveUntil(LoginScreen.routeName, (_) => false);

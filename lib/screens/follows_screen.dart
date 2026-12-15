@@ -249,6 +249,10 @@ class _RelationListState extends State<_RelationList>
     setState(() => _busyId = user.id);
     try {
       final result = await widget.service.toggleFollow(user.id);
+      trackEvent('follow_toggled', props: {
+        'user_id': user.id,
+        'following': result.following,
+      });
       if (!mounted) return;
       setState(() {
         _busyId = null;

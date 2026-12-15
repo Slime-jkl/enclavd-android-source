@@ -66,7 +66,7 @@ Future<void> main(List<String> args) async {
   // Emoji compositions are reused while scrolling, but a 1000-entry cache
   // would pin every animation ever shown; keep a working set instead.
   Lottie.cache.maximumSize = 48;
-  // In-app error channel -> Grafana/Loki (mirror only, never Plausible).
+  // In-app error channel -> Grafana/Loki (mirror only).
   // Fire-and-forget with a null-safe guard: a dead monitoring stack, or
   // an error before AppServices.create, changes nothing the user sees.
   FlutterError.onError = (details) {
@@ -230,8 +230,14 @@ class AppServices {
     final auth = AuthService(
       api,
       apiBaseUrl: AppConfig.apiBaseUrl,
-      onUser: (user) => unawaited(CachedUserStore.save(user)),
-      onSignedOut: () => unawaited(CachedUserStore.clear()),
+      onUser: (user) => unawaited(() async {
+        await CachedUserStore.save(user);
+        AnalyticsService.instance?.identify(user.id);
+      }()),
+      onSignedOut: () => unawaited(() async {
+        await CachedUserStore.clear();
+        AnalyticsService.instance?.identify(null);
+      }()),
     );
     // One plugin-backed notifier shared by Message and Social
     // notifications, so the plugin initializes exactly once.
@@ -306,19 +312,25 @@ class AppServices {
       // own client from prefs, as the container's may predate the login.
       unawaited(DailyQuoteService.refreshWidgetIfStale());
     }
-    // Self-hosted Plausible analytics: ONLY release builds of the
-    // play/fdroid flavors report; debug/dev must never pollute the
-    // production dashboard. The mirror endpoint lands the same events in
-    // Grafana/Loki via the site bridge; it must never block or break the
-    // app, so it shares the fire-and-forget path and a short timeout.
-    AnalyticsService.instance = (kDebugMode || AppConfig.isDev)
-        ? null
-        : AnalyticsService(
-            endpoint: AppConfig.analyticsEndpoint,
-            domain: AppConfig.analyticsDomain,
-            userAgent: AppConfig.analyticsUserAgent,
-            mirrorEndpoint: AppConfig.appEventsEndpoint,
-          );
+    // Offline-first analytics: ONLY release builds of the play/fdroid
+    // flavors report; debug/dev must never pollute the production data.
+    // The service queues events app-privately and uploads them in batches
+    // on its own timer (never one network write per tap). Create it once:
+    // several screens call AppServices.create, and a second instance would
+    // start a second timer and double-send the queue.
+    if (AnalyticsService.instance == null && !kDebugMode && !AppConfig.isDev) {
+      final analytics = AnalyticsService(
+        endpoint: AppConfig.appEventsEndpoint,
+        domain: AppConfig.analyticsDomain,
+        userAgent: AppConfig.userAgent,
+        appVersion: AppConfig.appVersion,
+        flavor: AppConfig.flavor,
+        platform: AppConfig.platformName,
+        flushInterval: AppConfig.analyticsFlushInterval,
+      );
+      AnalyticsService.instance = analytics;
+      unawaited(analytics.start());
+    }
     return services;
   }
 }

@@ -10,6 +10,7 @@ import '../api/site_config_service.dart';
 import '../api/api_client.dart';
 import '../config/app_config.dart';
 import '../main.dart';
+import '../services/analytics_service.dart';
 import '../services/daily_quote_service.dart';
 import '../services/notification_taps.dart';
 import '../theme/enclavd_theme.dart';
@@ -176,6 +177,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       if (!mounted) return;
       if (result.outcome == LoginOutcome.success) {
+        trackEvent('login_success');
         // Hand the filled credentials to the platform autofill provider.
         TextInput.finishAutofillContext();
         _postLogin(auth, config);

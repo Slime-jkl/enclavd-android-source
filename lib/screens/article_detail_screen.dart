@@ -58,6 +58,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
   void initState() {
     super.initState();
     trackScreen('/article');
+    trackEvent('article_open', props: {'slug': widget.slug});
     _load();
   }
 
@@ -93,6 +94,10 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen> {
         article.summary.id,
       );
       if (!mounted) return;
+      trackEvent('article_liked', props: {
+        'article_id': article.summary.id,
+        'liked': liked,
+      });
       // Reconcile with the server's truth.
       setState(() {
         _liked = liked;

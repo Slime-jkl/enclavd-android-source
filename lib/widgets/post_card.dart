@@ -19,6 +19,7 @@ import '../screens/comments_screen.dart';
 import '../screens/domain_thread_screen.dart';
 import '../screens/hashtag_screen.dart';
 import '../screens/profile_screen.dart';
+import '../services/analytics_service.dart';
 import '../services/gallery_saver.dart';
 import '../services/sound_service.dart';
 import '../theme/enclavd_theme.dart';
@@ -196,6 +197,10 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
 
     try {
       final result = await widget.social.toggleLike(widget.post.id);
+      trackEvent('post_like', props: {
+        'post_id': widget.post.id,
+        'liked': result.liked,
+      });
       if (!mounted) return;
       setState(() {
         _liked = result.liked;
