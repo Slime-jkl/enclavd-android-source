@@ -9,6 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/web_http_stub.dart'
+    if (dart.library.html) '../api/web_http_html.dart';
+
 /// Offline-first, batching analytics for the Android app.
 ///
 /// Events are appended to an in-memory queue that is mirrored to a small JSON
@@ -135,7 +138,15 @@ class AnalyticsService with WidgetsBindingObserver {
       _anonymousId ??= _newId();
     }
     try {
-      _queueFile = _queueFileOverride ?? await _resolveQueueFile();
+      if (_queueFileOverride != null) {
+        _queueFile = _queueFileOverride;
+      } else if (kIsWeb) {
+        // The browser has no app-private file storage; the queue stays in
+        // memory for this tab (shared_preferences still persists settings).
+        _queueFile = null;
+      } else {
+        _queueFile = await _resolveQueueFile();
+      }
       if (_enabled) await _loadQueue();
     } catch (_) {
       _queueFile = _queueFileOverride;
@@ -449,7 +460,9 @@ class AnalyticsService with WidgetsBindingObserver {
       'aid': _anonymousId,
       'v': appVersion,
       'fl': flavor,
-      'os': Platform.operatingSystem,
+      // On the web dart:io's Platform is unavailable; report the resolved
+      // platform name ('web' when the build did not pin one explicitly).
+      'os': platformName,
       'u': 'https://$domain$path',
       'd': domain,
       ..._deviceInfo,
@@ -485,6 +498,28 @@ class AnalyticsService with WidgetsBindingObserver {
   }
 
   Future<bool> _sendBatch(List<Map<String, dynamic>> batch) async {
+    final payload = jsonEncode({'events': batch});
+    if (kIsWeb) {
+      try {
+        final reply = await webHttpRequest(
+          method: 'POST',
+          url: Uri.base.resolve(endpoint),
+          headers: <String, String>{
+            'Content-Type': 'application/json; charset=utf-8',
+            'User-Agent': userAgent,
+          },
+          body: payload,
+          timeout: requestTimeout,
+        );
+        final status = reply.status;
+        if (status >= 200 && status < 300) return true;
+        // Same policy as native: retry throttling/transient failures, drop
+        // a batch the server permanently rejects.
+        return status != 408 && status != 429 && status < 500;
+      } catch (_) {
+        return false;
+      }
+    }
     HttpClient? client;
     try {
       client = HttpClient();
@@ -493,7 +528,7 @@ class AnalyticsService with WidgetsBindingObserver {
       request.headers.contentType =
           ContentType('application', 'json', charset: 'utf-8');
       request.headers.set(HttpHeaders.userAgentHeader, userAgent);
-      final body = utf8.encode(jsonEncode({'events': batch}));
+      final body = utf8.encode(payload);
       request.contentLength = body.length;
       request.add(body);
       final response = await request.close().timeout(requestTimeout);

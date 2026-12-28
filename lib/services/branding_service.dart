@@ -24,6 +24,14 @@ class BrandingService {
   static String? resolveUrl(String? path) {
     if (path == null || path.isEmpty) return null;
     if (path.startsWith('http://') || path.startsWith('https://')) return path;
+    if (kIsWeb) {
+      // The web build defaults to a same-origin API base, so resolve the
+      // site-relative path against the page (or an explicit API origin).
+      final base = AppConfig.apiBaseUrl.isEmpty
+          ? Uri.base
+          : Uri.parse(AppConfig.apiBaseUrl);
+      return base.resolve(path).toString();
+    }
     return '${AppConfig.apiBaseUrl}$path';
   }
 }

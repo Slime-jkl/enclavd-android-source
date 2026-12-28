@@ -47,7 +47,7 @@ class EnclavdImage extends StatelessWidget {
       image: ResizeImage.resizeIfNeeded(
         cacheWidth,
         null,
-        CachedNetworkImageProvider(url),
+        imageProviderForUrl(url),
       ),
       width: width,
       height: height,
