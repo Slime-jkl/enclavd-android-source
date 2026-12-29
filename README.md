@@ -114,3 +114,5 @@ every run produces a unique build.
 📁 assets/                     Fonts, default avatar, logo
 ```
 
+
+[![Get it on Orion Store](https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png)](https://rookieenough.github.io/Orion-Data/app/?id=enclavd)
