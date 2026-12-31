@@ -43,6 +43,7 @@ Every flavor-level switch is a compile-time dart-define read by
 |Flavor|API base|Notifications|Insecure TLS|
 |-|-|-|-|
 |`play`|https://enclavd.com|on|no|
+|`orion`|https://enclavd.com|on|no|
 |`fdroid`|https://enclavd.com|off|no|
 |`dev`|https://enclavd.com|on|no|
 

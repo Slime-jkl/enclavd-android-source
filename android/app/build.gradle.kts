@@ -68,6 +68,7 @@ android {
     flavorDimensions += "app"
     productFlavors {
         create("play") { dimension = "app" }
+        create("orion") { dimension = "app" }
         create("fdroid") { dimension = "app" }
         create("dev") { dimension = "app" }
     }
@@ -87,7 +88,7 @@ android {
     // whose firebase-free registrant collides with the auto-generated main one.
     // Fail fast with actionable text instead of three javac "duplicate class" errors.
     val requestedTasks = project.gradle.startParameter.taskNames
-    val knownFlavors = listOf("play", "fdroid", "dev")
+    val knownFlavors = listOf("play", "orion", "fdroid", "dev")
     val flavorSelected = requestedTasks.any { task ->
         knownFlavors.any { flavor -> task.contains(flavor, ignoreCase = true) }
     }
