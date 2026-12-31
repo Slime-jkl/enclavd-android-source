@@ -1,5 +1,5 @@
-import 'dart:io' show Platform;
-
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,7 +123,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   String get _deliveryModeText {
     final mode = PushManager.instance?.activeLabel;
-    if (Platform.isIOS) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
       if (mode != null && mode != PushManager.fallbackLabel) {
         return '$mode - instant background alerts';
       }
@@ -337,7 +337,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ),
                 ),
               ],
-              if (Platform.isIOS) ...[
+              if (defaultTargetPlatform == TargetPlatform.iOS) ...[
                 const SizedBox(height: 10),
                 Material(
                   color: context.enclavd.card,

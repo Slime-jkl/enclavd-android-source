@@ -19,7 +19,7 @@ on:
         description: 'Build flavor (feature switches)'
         type: choice
         default: 'play'
-        options: ['play', 'fdroid', 'dev']
+        options: ['play', 'orion', 'fdroid', 'dev']
       build_type:
         description: 'APK type'
         type: choice
@@ -80,7 +80,7 @@ jobs:
         # On push every flavor is built (they share one compile step after
         # the first, so the extra cost is small). Each flavor's feature
         # switches are applied as --dart-define at build time.
-        flavor: [play, fdroid, dev]
+        flavor: [play, orion, fdroid, dev]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -188,6 +188,13 @@ jobs:
           BUILD_FLAGS=""
           if [ "${{ matrix.flavor }}" = "play" ]; then
             # Play Store build: full features, production API.
+            DEFINES="$DEFINES --dart-define=ENCLAVD_FEATURE_NOTIFICATIONS=true --dart-define=ENCLAVD_FEATURE_CHAT=true --dart-define=ENCLAVD_FEATURE_SEARCH=true"
+          fi
+          if [ "${{ matrix.flavor }}" = "orion" ]; then
+            # Orion Store build: a play clone (full features + FCM + app
+            # telemetry). Same production API and feature set as play; only
+            # the ENCLAVD_FLAVOR tag differs so telemetry is attributable to
+            # the Orion Store distribution instead of the Play Store.
             DEFINES="$DEFINES --dart-define=ENCLAVD_FEATURE_NOTIFICATIONS=true --dart-define=ENCLAVD_FEATURE_CHAT=true --dart-define=ENCLAVD_FEATURE_SEARCH=true"
           fi
           if [ "${{ matrix.flavor }}" = "fdroid" ]; then

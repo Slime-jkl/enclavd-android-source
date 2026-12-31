@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -428,6 +429,7 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<void> initialize() async {
+    if (kIsWeb) return;
     const settings = InitializationSettings(
       android: AndroidInitializationSettings(_icon),
       iOS: DarwinInitializationSettings(
@@ -448,6 +450,7 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<void> requestPermission() async {
+    if (kIsWeb) return;
     if (Platform.isIOS) {
       final ios = _plugin.resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin>();
@@ -465,6 +468,7 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<bool> areNotificationsEnabled() async {
+    if (kIsWeb) return false;
     if (Platform.isIOS) {
       final ios = _plugin.resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin>();
@@ -478,6 +482,7 @@ class FlutterLocalNotifier implements LocalNotifier {
 
   @override
   Future<bool> openAppNotificationSettings() async {
+    if (kIsWeb) return false;
     if (Platform.isIOS) {
       final ios = _plugin.resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin>();
@@ -494,11 +499,14 @@ class FlutterLocalNotifier implements LocalNotifier {
   }
 
   @override
-  Future<void> cancelNotification(int notificationId) =>
-      _plugin.cancel(id: notificationId);
+  Future<void> cancelNotification(int notificationId) async {
+    if (kIsWeb) return;
+    await _plugin.cancel(id: notificationId);
+  }
 
   @override
   Future<String?> launchPayload() async {
+    if (kIsWeb) return null;
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details == null || !details.didNotificationLaunchApp) return null;
     return details.notificationResponse?.payload;
@@ -511,15 +519,17 @@ class FlutterLocalNotifier implements LocalNotifier {
     required String message,
     required int conversationId,
     String? avatarPath,
-  }) =>
-      showMessageNotificationWith(
-        _plugin,
-        notificationId: notificationId,
-        senderName: senderName,
-        message: message,
-        conversationId: conversationId,
-        avatarPath: avatarPath,
-      );
+  }) {
+    if (kIsWeb) return Future<void>.value();
+    return showMessageNotificationWith(
+      _plugin,
+      notificationId: notificationId,
+      senderName: senderName,
+      message: message,
+      conversationId: conversationId,
+      avatarPath: avatarPath,
+    );
+  }
 
   @override
   Future<void> showSocialNotification({
@@ -527,12 +537,14 @@ class FlutterLocalNotifier implements LocalNotifier {
     required String title,
     required String body,
     required String payload,
-  }) =>
-      showSocialNotificationWith(
-        _plugin,
-        notificationId: notificationId,
-        title: title,
-        body: body,
-        payload: payload,
-      );
+  }) {
+    if (kIsWeb) return Future<void>.value();
+    return showSocialNotificationWith(
+      _plugin,
+      notificationId: notificationId,
+      title: title,
+      body: body,
+      payload: payload,
+    );
+  }
 }

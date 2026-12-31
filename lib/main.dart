@@ -320,7 +320,9 @@ class AppServices {
     // start a second timer and double-send the queue.
     if (AnalyticsService.instance == null && !kDebugMode && !AppConfig.isDev) {
       final analytics = AnalyticsService(
-        endpoint: AppConfig.appEventsEndpoint,
+        // The web build talks to its own origin (see AppConfig.apiBaseUrl):
+        // a same-origin relative URL avoids CORS and works through the proxy.
+        endpoint: kIsWeb ? '/api/v1/app_events' : AppConfig.appEventsEndpoint,
         domain: AppConfig.analyticsDomain,
         userAgent: AppConfig.userAgent,
         appVersion: AppConfig.appVersion,

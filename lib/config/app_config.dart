@@ -1,7 +1,7 @@
 /// Enclavd native app - build-time configuration.
 ///
 /// Everything here is resolved at compile time via --dart-define, so each
-/// release flavor gets exactly the config it needs (playstore vs f-droid
+/// release flavor gets exactly the config it needs (play vs orion vs f-droid
 /// vs dev; see .github/workflows/build.yml). Defaults are the Play Store
 /// values, so a bare build always produces a sane build.
 library;
@@ -12,7 +12,8 @@ import 'package:flutter/foundation.dart'
 class AppConfig {
   AppConfig._();
 
-  /// 'play' = Google Play release; 'fdroid' = no Play-bound features;
+  /// 'play' = Google Play release; 'orion' = Play clone for the Orion
+  /// Store; 'fdroid' = no Play-bound features;
   /// 'dev' = insecure TLS allowed, dev URL.
   static const String flavor = String.fromEnvironment(
     'ENCLAVD_FLAVOR',

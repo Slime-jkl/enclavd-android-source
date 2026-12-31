@@ -11,6 +11,19 @@ import 'package:path_provider/path_provider.dart';
 import '../config/app_config.dart';
 import 'image_cache_policy.dart';
 
+/// Picks the right image provider for the current platform.
+///
+/// Native builds get the disk-backed [CachedNetworkImageProvider]. The web
+/// has no dart:io/disk cache and cannot use relative URLs with the native
+/// downloader, so it uses the browser-capable [NetworkImage] with the URL
+/// resolved against the page origin (the Flutter web asset/API base).
+ImageProvider<Object> imageProviderForUrl(String url) {
+  if (kIsWeb) {
+    return NetworkImage(Uri.base.resolve(url).toString());
+  }
+  return CachedNetworkImageProvider(url);
+}
+
 /// Disk-backed ImageProvider for remote images.
 ///
 /// The cache is deliberately boring and HTTP-correct:
@@ -248,8 +261,7 @@ class CachedNetworkImageProvider
       }
       final lastModified = entry?.policy.lastModified;
       if (lastModified != null && lastModified.isNotEmpty) {
-        request.headers.set(
-            HttpHeaders.ifModifiedSinceHeader, lastModified);
+        request.headers.set(HttpHeaders.ifModifiedSinceHeader, lastModified);
       }
 
       final response =

@@ -1239,7 +1239,7 @@ class _AspectProbeState extends State<_AspectProbe> {
     final provider = ResizeImage.resizeIfNeeded(
       1024,
       null,
-      CachedNetworkImageProvider(widget.url),
+      imageProviderForUrl(widget.url),
     );
     final stream = provider.resolve(ImageConfiguration.empty);
     _stream = stream;
