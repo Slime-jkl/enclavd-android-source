@@ -365,7 +365,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _rl?.captchaQuestion ?? 'Security question',
                                   style: TextStyle(
                                     color: palette.warning,
-                                    fontSize: 12.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     height: 1.35,
                                   ),
@@ -376,7 +376,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   style: TextStyle(
                                     color:
                                         palette.warning.withValues(alpha: 0.75),
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                     height: 1.3,
                                   ),
                                 ),
@@ -422,7 +422,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     key: const Key('login-forgot'),
                     onPressed: _busy ? null : _openRecovery,
                     label: 'Forgot password?',
-                    fontSize: 12.5,
+                    fontSize: 12,
                   ),
                 ],
               ),

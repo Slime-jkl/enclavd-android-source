@@ -526,13 +526,13 @@ class _ReasonBlock extends StatelessWidget {
                   padding: const EdgeInsets.only(right: 8),
                   child: Text('\u2022', // bullet (kept ASCII in source)
                       style: TextStyle(
-                          fontSize: 13.5,
+                          fontSize: 13,
                           height: 1.4,
                           color: context.enclavd.textSecondary)),
                 ),
                 Expanded(
                   child: Text(reasons[i],
-                      style: const TextStyle(fontSize: 13.5, height: 1.4)),
+                      style: const TextStyle(fontSize: 13, height: 1.4)),
                 ),
               ],
             ),

@@ -730,7 +730,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                 labelColor: context.enclavd.textPrimary,
                 unselectedLabelColor: context.enclavd.textSecondary,
                 labelStyle: const TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
                 tabs: const [
@@ -922,7 +922,7 @@ class _ProfileScreenState extends State<ProfileScreen>
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: context.enclavd.textSecondary,
-                fontSize: 12.5,
+                fontSize: 12,
               ),
             ),
           ],
@@ -1019,7 +1019,7 @@ class _ProfileHeader extends StatelessWidget {
                     'You blocked @${profile.username}. Their posts and comments are hidden.',
                     style: TextStyle(
                       color: context.enclavd.textSecondary,
-                      fontSize: 12.5,
+                      fontSize: 12,
                     ),
                   ),
                 ),
@@ -1296,7 +1296,7 @@ class _ProfileHeader extends StatelessWidget {
                         followedTagsLabel(profile),
                         style: TextStyle(
                           color: context.enclavd.link,
-                          fontSize: 12.5,
+                          fontSize: 12,
                         ),
                       ),
                     ],
@@ -1434,7 +1434,7 @@ class _ProfileHeader extends StatelessWidget {
                                       'Edit',
                                       style: TextStyle(
                                         color: context.enclavd.link,
-                                        fontSize: 12.5,
+                                        fontSize: 12,
                                       ),
                                     ),
                                   ],
@@ -1903,7 +1903,7 @@ class _AboutItem extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         DefaultTextStyle.merge(
-          style: TextStyle(color: context.enclavd.textPrimary, fontSize: 13.5),
+          style: TextStyle(color: context.enclavd.textPrimary, fontSize: 13),
           child: child,
         ),
       ],
@@ -1926,7 +1926,7 @@ class _RedactedBadge extends StatelessWidget {
         '[REDACTED]',
         style: TextStyle(
           color: Colors.black,
-          fontSize: 9.5,
+          fontSize: 10,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.4,
         ),
@@ -2747,7 +2747,7 @@ class _PersonalityTypeInfoCard extends StatelessWidget {
                   info.description,
                   style: TextStyle(
                     color: context.enclavd.textSecondary,
-                    fontSize: 13.5,
+                    fontSize: 13,
                     height: 1.5,
                   ),
                 ),
@@ -3184,7 +3184,7 @@ class _TagsSheetState extends State<_TagsSheet> {
                                       color: following
                                           ? context.enclavd.textSecondary
                                           : context.enclavd.link,
-                                      fontSize: 12.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -3272,7 +3272,7 @@ class _TagChip extends StatelessWidget {
               label,
               style: TextStyle(
                 color: context.enclavd.textPrimary,
-                fontSize: 12.5,
+                fontSize: 12,
               ),
             ),
             if (trailing != null) ...[
@@ -3353,7 +3353,7 @@ class _FeaturedPickerSheetState extends State<_FeaturedPickerSheet> {
             '${_selected.length} / 6 selected',
             style: TextStyle(
               color: context.enclavd.textSecondary,
-              fontSize: 12.5,
+              fontSize: 12,
             ),
           ),
           const Spacer(),
@@ -3548,7 +3548,7 @@ class _BlockedBanner extends StatelessWidget {
           const FaIcon(
             FontAwesomeIcons.ban,
             color: Color(0xFFF87171),
-            size: 15,
+            size: 16,
           ), // red-400
           const SizedBox(width: 10),
           Expanded(

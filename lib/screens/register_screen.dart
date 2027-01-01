@@ -638,7 +638,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     _checkboxError!,
                     style: TextStyle(
                       color: palette.error,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       height: 1.35,
                     ),
                   ),
@@ -662,7 +662,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             child: Text(
                               _rl?.captchaQuestion ?? 'Security question',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 height: 1.35,
                                 color: palette.warning,
@@ -716,7 +716,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   AppLinkButton(
                     key: const Key('register-signin'),
                     label: 'Sign in',
-                    fontSize: 12.5,
+                    fontSize: 12,
                     onPressed: () => Navigator.of(context)
                         .pushReplacementNamed(LoginScreen.routeName),
                   ),

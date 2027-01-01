@@ -91,9 +91,10 @@ class AppSheet extends StatelessWidget {
             : availableHeight * resolvedFactor,
       ),
       decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+        color: palette.surfaceRaised,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border(top: BorderSide(color: palette.border)),
+        boxShadow: palette.isLight ? EnclavdPalette.elevation1 : null,
       ),
       padding: EdgeInsets.only(bottom: bottomInset),
       child: Column(
@@ -122,7 +123,7 @@ class AppSheet extends StatelessWidget {
                     title!,
                     style: TextStyle(
                       color: palette.textPrimary,
-                      fontSize: 18,
+                      fontSize: 17,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -132,7 +133,7 @@ class AppSheet extends StatelessWidget {
                       subtitle!,
                       style: TextStyle(
                         color: palette.textSecondary,
-                        fontSize: 12.5,
+                        fontSize: 12,
                       ),
                     ),
                   ],

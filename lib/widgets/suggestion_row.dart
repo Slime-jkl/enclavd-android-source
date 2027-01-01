@@ -96,7 +96,7 @@ class _SuggestionCard extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: context.enclavd.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: context.enclavd.border),
       ),
       child: Column(
@@ -166,7 +166,7 @@ class _FollowChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 4),
           minimumSize: const Size(0, 20),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(8),
           ),
           textStyle: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
         ),

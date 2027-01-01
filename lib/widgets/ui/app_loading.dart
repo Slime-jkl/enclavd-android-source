@@ -93,7 +93,7 @@ class AppBusy extends StatelessWidget {
               label!,
               style: TextStyle(
                 color: context.enclavd.textSecondary,
-                fontSize: 12.5,
+                fontSize: 12,
               ),
             ),
           ],

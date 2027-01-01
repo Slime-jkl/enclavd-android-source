@@ -277,12 +277,12 @@ class CommentComposer extends StatelessWidget {
                 // Enter inserts a newline; the send button submits.
                 // 1000-char cap enforced silently, no counter UI.
                 style: TextStyle(
-                    fontSize: 14.5, color: context.enclavd.textPrimary),
+                    fontSize: 14, color: context.enclavd.textPrimary),
                 cursorColor: context.enclavd.link,
                 decoration: InputDecoration(
                   hintText: 'Add a comment...',
                   hintStyle: TextStyle(
-                      color: context.enclavd.textSecondary, fontSize: 14.5),
+                      color: context.enclavd.textSecondary, fontSize: 14),
                   filled: true,
                   fillColor: context.enclavd.background,
                   isDense: true,
@@ -712,7 +712,7 @@ class _CommentRowState extends State<CommentRow> {
                             style: TextStyle(
                               color: nameColor,
                               fontWeight: FontWeight.w600,
-                              fontSize: 13.5,
+                              fontSize: 13,
                               decoration:
                                   blocked ? TextDecoration.lineThrough : null,
                               decorationColor: nameColor,
@@ -727,7 +727,7 @@ class _CommentRowState extends State<CommentRow> {
                         relativeTime(comment.createdAtUtc),
                         style: TextStyle(
                             color: context.enclavd.textSecondary,
-                            fontSize: 11.5),
+                            fontSize: 11),
                       ),
                     ],
                   ),
@@ -742,7 +742,7 @@ class _CommentRowState extends State<CommentRow> {
                         'Replying to @$target',
                         style: TextStyle(
                           color: context.enclavd.link,
-                          fontSize: 11.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -751,7 +751,7 @@ class _CommentRowState extends State<CommentRow> {
                     TextSpan(children: _spans()),
                     style: TextStyle(
                       color: context.enclavd.textPrimary,
-                      fontSize: 14.5,
+                      fontSize: 14,
                       height: 1.4,
                     ),
                   ),
@@ -764,7 +764,7 @@ class _CommentRowState extends State<CommentRow> {
                           _expanded ? 'Show less' : 'Read more',
                           style: TextStyle(
                             color: context.enclavd.link,
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

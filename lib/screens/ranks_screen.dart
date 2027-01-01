@@ -289,7 +289,7 @@ class _Stat extends StatelessWidget {
         Text(
           label,
           style:
-              TextStyle(fontSize: 10.5, color: context.enclavd.textSecondary),
+              TextStyle(fontSize: 10, color: context.enclavd.textSecondary),
         ),
         const SizedBox(height: 4),
         FittedBox(
@@ -437,7 +437,7 @@ class _LadderStep extends StatelessWidget {
                 rank.name,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w600,
                   color: nameColor,
                 ),
@@ -615,7 +615,7 @@ class _RequirementRow extends StatelessWidget {
           Text(
             requirement.display,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 12,
               color: met ? palette.textSecondary : palette.textPrimary,
             ),
           ),

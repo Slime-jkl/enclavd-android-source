@@ -31,7 +31,7 @@ class AppXsButton extends StatelessWidget {
     this.tone = AppXsButtonTone.primary,
   });
 
-  static const double height = 28;
+  static const double height = 32;
 
   final String label;
   final VoidCallback? onPressed;
@@ -64,7 +64,7 @@ class AppXsButton extends StatelessWidget {
                     onPressed!();
                   }
                 : null,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(8),
             overlayColor: WidgetStatePropertyAll(
               color.withValues(alpha: 0.12),
             ),
@@ -75,7 +75,7 @@ class AppXsButton extends StatelessWidget {
               height: height,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: enabled
                       ? color.withValues(alpha: 0.22)
@@ -86,7 +86,7 @@ class AppXsButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[
-                    FaIcon(icon, size: 10.5, color: dimmed),
+                    FaIcon(icon, size: 10, color: dimmed),
                     const SizedBox(width: 6),
                   ],
                   Text(

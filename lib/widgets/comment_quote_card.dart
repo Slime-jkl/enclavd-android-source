@@ -31,7 +31,7 @@ class CommentQuoteCard extends StatelessWidget {
             'Replying to @${quote.target}',
             style: TextStyle(
               color: context.enclavd.link,
-              fontSize: 11.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),

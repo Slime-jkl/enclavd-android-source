@@ -94,9 +94,10 @@ class _AppDialogHostState<T> extends State<_AppDialogHost<T>> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
         decoration: BoxDecoration(
-          color: palette.card,
-          borderRadius: BorderRadius.circular(14),
+          color: palette.surfaceRaised,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: palette.border),
+          boxShadow: palette.isLight ? EnclavdPalette.elevation1 : null,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -116,7 +117,7 @@ class _AppDialogHostState<T> extends State<_AppDialogHost<T>> {
                 widget.message!,
                 style: TextStyle(
                   color: palette.textSecondary,
-                  fontSize: 12.5,
+                  fontSize: 12,
                   height: 1.4,
                 ),
               ),

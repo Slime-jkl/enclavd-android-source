@@ -155,7 +155,7 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         color: palette.textPrimary,
-                                        fontSize: 14.5,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
@@ -166,7 +166,7 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
                                           : 'Blocked ${user.createdAt}',
                                       style: TextStyle(
                                         color: palette.textSecondary,
-                                        fontSize: 11.5,
+                                        fontSize: 11,
                                       ),
                                     ),
                                   ],

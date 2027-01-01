@@ -56,7 +56,7 @@ class BulletList extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(item,
-                      style: const TextStyle(fontSize: 13.5, height: 1.4)),
+                      style: const TextStyle(fontSize: 13, height: 1.4)),
                 ),
               ],
             ),

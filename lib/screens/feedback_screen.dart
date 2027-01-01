@@ -251,7 +251,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                 'FEEDBACK SURVEY',
                 style: TextStyle(
                   color: context.enclavd.textSecondary,
-                  fontSize: 10.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.9,
                 ),
@@ -271,7 +271,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   _detail!.description,
                   style: TextStyle(
                     color: context.enclavd.textSecondary,
-                    fontSize: 13.5,
+                    fontSize: 13,
                     height: 1.45,
                   ),
                 ),
@@ -368,7 +368,7 @@ class _QuestionBlock extends StatelessWidget {
                   ],
                 ),
                 style: const TextStyle(
-                  fontSize: 14.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   height: 1.4,
                 ),
@@ -613,7 +613,7 @@ class _ChoiceRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(fontSize: 13.5, height: 1.3),
+                style: const TextStyle(fontSize: 13, height: 1.3),
               ),
             ),
           ],
@@ -652,7 +652,7 @@ class _ErrorBanner extends StatelessWidget {
               message,
               style: TextStyle(
                 color: palette.error,
-                fontSize: 12.5,
+                fontSize: 12,
                 height: 1.35,
               ),
             ),
@@ -707,7 +707,7 @@ class _ThanksView extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: context.enclavd.textSecondary,
-                  fontSize: 13.5,
+                  fontSize: 13,
                   height: 1.45,
                 ),
               ),
@@ -763,7 +763,7 @@ class _UnavailableView extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: context.enclavd.textSecondary,
-                  fontSize: 13.5,
+                  fontSize: 13,
                   height: 1.45,
                 ),
               ),

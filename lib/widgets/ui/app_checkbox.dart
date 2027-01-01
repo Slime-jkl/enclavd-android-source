@@ -75,10 +75,10 @@ class AppCheckbox extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: value ? fill : Colors.transparent,
-                      borderRadius: BorderRadius.circular(5),
+                      borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                         color: value ? fill : palette.border,
-                        width: 1.5,
+                        width: 1,
                       ),
                     ),
                     child: value

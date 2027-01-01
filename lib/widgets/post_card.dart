@@ -616,7 +616,7 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
         (widget.onEditPost != null || widget.onDeletePost != null);
     _scheduleZoneSync();
     return AppSurface(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: EdgeInsets.zero,
       radius: 12,
       clipBehavior: Clip.antiAlias,
@@ -631,7 +631,7 @@ class _PostCardState extends State<PostCard> with IgniteFlamePlayer<PostCard> {
           clipBehavior: Clip.none,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -998,8 +998,8 @@ class PostAuthorRow extends StatelessWidget {
                           color: post.isBlocked
                               ? context.enclavd.rankName('Blocked')
                               : context.enclavd.rankName(post.rank),
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
                           decoration: post.isBlocked
                               ? TextDecoration.lineThrough
                               : null,
@@ -1038,7 +1038,7 @@ class PostAuthorRow extends StatelessWidget {
           relativeTime(post.createdAt),
           style: TextStyle(
             color: context.enclavd.textSecondary,
-            fontSize: 11.5,
+            fontSize: 11,
           ),
         ),
         if (onOpenActions != null) ...[
@@ -1153,8 +1153,8 @@ class PostContentState extends State<PostContent> {
           maxLines: needs && !_expanded ? 4 : null,
           overflow: needs && !_expanded ? TextOverflow.ellipsis : null,
           style: TextStyle(
-            fontSize: 14.5,
-            height: 1.42,
+            fontSize: 14,
+            height: 1.45,
             color: context.enclavd.textPrimary,
           ),
         ),
@@ -1167,7 +1167,7 @@ class PostContentState extends State<PostContent> {
               minimumSize: const Size(0, 28),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               textStyle: const TextStyle(
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1730,7 +1730,7 @@ class _ImageCounter extends StatelessWidget {
         text,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 12.5,
+          fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -1760,7 +1760,7 @@ void _showImageSaveSheet(BuildContext context, String url) {
           'Saves to the Enclavd folder in your gallery',
           style: TextStyle(
             color: context.enclavd.textSecondary,
-            fontSize: 12.5,
+            fontSize: 12,
           ),
         ),
         onTap: () {
@@ -1990,7 +1990,7 @@ class _ActionRow extends StatelessWidget {
                   '$likeCount Likes',
                   style: TextStyle(
                     color: context.enclavd.link, // textLink: text-blue-400
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -2713,7 +2713,7 @@ class _LikeDropTray extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Color(0xFFFECACA),
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2769,7 +2769,7 @@ class _LikeHintBubble extends StatelessWidget {
               'Drag the heart onto the post to like it',
               style: TextStyle(
                 color: context.enclavd.textPrimary,
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
             ),

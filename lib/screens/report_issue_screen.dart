@@ -195,7 +195,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                 Row(
                   children: [
                     FaIcon(FontAwesomeIcons.flag,
-                        size: 15, color: context.enclavd.likeActive),
+                        size: 16, color: context.enclavd.likeActive),
                     const SizedBox(width: 8),
                     const Text('Report an issue',
                         style: TextStyle(
@@ -282,7 +282,7 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
                     'page ${page.page} of ${page.totalPages} '
                     '(${page.total} total)',
                     style: TextStyle(
-                        fontSize: 11.5, color: context.enclavd.textSecondary)),
+                        fontSize: 11, color: context.enclavd.textSecondary)),
             ],
           ),
           const SizedBox(height: 10),
@@ -375,7 +375,7 @@ class _Banner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          FaIcon(icon, size: 15, color: color),
+          FaIcon(icon, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
         ],
@@ -451,7 +451,7 @@ class _TicketRow extends StatelessWidget {
                         Text('#${ticket.id}',
                             style: TextStyle(
                                 fontFamily: 'monospace',
-                                fontSize: 11.5,
+                                fontSize: 11,
                                 color: context.enclavd.textSecondary)),
                         Text('  -  ',
                             style: TextStyle(
@@ -470,7 +470,7 @@ class _TicketRow extends StatelessWidget {
                                   fontSize: 11)),
                           Text(ticket.date,
                               style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 11,
                                   color: context.enclavd.textSecondary)),
                         ],
                       ],
@@ -538,7 +538,7 @@ class _EmptyReports extends StatelessWidget {
           Text('Use the form above to send your first report.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: context.enclavd.textSecondary, fontSize: 12.5)),
+                  color: context.enclavd.textSecondary, fontSize: 12)),
         ],
       ),
     );

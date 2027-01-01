@@ -129,7 +129,7 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: post.isBlocked
                                     ? context.enclavd.rankName('Blocked')
@@ -141,7 +141,7 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
                           Text(
                             '·',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 10,
                               color: context.enclavd.textSecondary,
                             ),
                           ),
@@ -149,7 +149,7 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
                           Text(
                             created,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 10,
                               color: context.enclavd.textSecondary,
                             ),
                           ),
@@ -180,7 +180,7 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
                   maxLines: hasMedia ? 2 : 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 14,
                     height: 1.42,
                     color: context.enclavd.textPrimary,
                   ),
@@ -213,7 +213,7 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
                     Text(
                       '${post.commentCount}',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: context.enclavd.textSecondary,
                       ),
@@ -244,7 +244,7 @@ class _DomainThreadRowState extends State<DomainThreadRow> {
     final blocked = thread.lastReplyActive == 'false';
     return Text.rich(
       TextSpan(
-        style: TextStyle(fontSize: 10.5, color: context.enclavd.textSecondary),
+        style: TextStyle(fontSize: 10, color: context.enclavd.textSecondary),
         children: [
           TextSpan(text: 'Last reply ${relativeTime(thread.lastReplyAt!)} @'),
           TextSpan(
@@ -293,7 +293,7 @@ class _DomainMark extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.15,
               color: context.enclavd.textPrimary,
@@ -346,7 +346,7 @@ class _LikeButton extends StatelessWidget {
                 Text(
                   '$count',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: color,
                   ),

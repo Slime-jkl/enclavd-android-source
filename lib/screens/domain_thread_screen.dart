@@ -584,12 +584,12 @@ class _DomainThreadScreenState extends State<DomainThreadScreen> {
                   children: [
                     Text(_repliesError!,
                         style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 12,
                             color: context.enclavd.textSecondary)),
                     TextButton(
                       onPressed: _loadReplies,
                       child:
-                          const Text('Retry', style: TextStyle(fontSize: 12.5)),
+                          const Text('Retry', style: TextStyle(fontSize: 12)),
                     ),
                   ],
                 ),
@@ -978,7 +978,7 @@ class _ForumPostCardState extends State<_ForumPostCard>
                                       ? palette.rankName('Blocked')
                                       : palette.rankName(post.rank),
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 14.5,
+                                  fontSize: 14,
                                   decoration: post.isBlocked
                                       ? TextDecoration.lineThrough
                                       : null,
@@ -1020,7 +1020,7 @@ class _ForumPostCardState extends State<_ForumPostCard>
           Text.rich(
             TextSpan(children: _spans()),
             style: TextStyle(
-                color: palette.textPrimary, fontSize: 16.5, height: 1.55),
+                color: palette.textPrimary, fontSize: 17, height: 1.55),
           ),
           if (post.galleryImages.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -1056,7 +1056,7 @@ class _ForumPostCardState extends State<_ForumPostCard>
                           Text(
                             '$_likeCount',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: _liked
                                   ? palette.likeActive
@@ -1076,12 +1076,12 @@ class _ForumPostCardState extends State<_ForumPostCard>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FaIcon(FontAwesomeIcons.solidCommentDots,
-                        size: 15, color: palette.textSecondary),
+                        size: 16, color: palette.textSecondary),
                     const SizedBox(width: 6),
                     Text(
                       '${post.commentCount}',
                       style: const TextStyle(
-                          fontSize: 12.5, fontWeight: FontWeight.w700),
+                          fontSize: 12, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -1102,7 +1102,7 @@ class _ForumPostCardState extends State<_ForumPostCard>
                   child: Text.rich(
                     TextSpan(
                       style: TextStyle(
-                          fontSize: 10.5, color: palette.textSecondary),
+                          fontSize: 10, color: palette.textSecondary),
                       children: [
                         TextSpan(
                             text:
@@ -1157,7 +1157,7 @@ class _RepliesHeader extends StatelessWidget {
           Text(
             count == 1 ? '1 REPLY' : '$count REPLIES',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.3,
               color: context.enclavd.textSecondary,
@@ -1425,7 +1425,7 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                                   style: TextStyle(
                                     color: nameColor,
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 12.5,
+                                    fontSize: 12,
                                     decoration: blocked
                                         ? TextDecoration.lineThrough
                                         : null,
@@ -1463,7 +1463,7 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                     TextSpan(children: _spans()),
                     style: TextStyle(
                         color: context.enclavd.textPrimary,
-                        fontSize: 14.5,
+                        fontSize: 14,
                         height: 1.5),
                   ),
                   if (_body.length > _readMoreLimit)
@@ -1475,7 +1475,7 @@ class _ForumReplyCardState extends State<_ForumReplyCard> {
                           _expanded ? 'Show less' : 'Read more',
                           style: TextStyle(
                             color: context.enclavd.link,
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

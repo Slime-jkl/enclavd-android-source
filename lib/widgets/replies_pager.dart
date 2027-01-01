@@ -31,7 +31,7 @@ class RepliesPager extends StatelessWidget {
         IconButton(
           onPressed: canPrev ? () => onPage(page - 1) : null,
           icon: FaIcon(FontAwesomeIcons.chevronLeft,
-              size: 15, color: context.enclavd.textPrimary),
+              size: 16, color: context.enclavd.textPrimary),
           disabledColor: context.enclavd.textSecondary,
           visualDensity: VisualDensity.compact,
           tooltip: 'Older replies',
@@ -78,7 +78,7 @@ class RepliesPager extends StatelessWidget {
         IconButton(
           onPressed: canNext ? () => onPage(page + 1) : null,
           icon: FaIcon(FontAwesomeIcons.chevronRight,
-              size: 15, color: context.enclavd.textPrimary),
+              size: 16, color: context.enclavd.textPrimary),
           disabledColor: context.enclavd.textSecondary,
           visualDensity: VisualDensity.compact,
           tooltip: 'Newer replies',

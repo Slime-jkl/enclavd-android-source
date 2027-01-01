@@ -19,6 +19,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     required this.background,
     required this.card,
     required this.cardSecondary,
+    required this.surfaceRaised,
     required this.border,
     required this.divider,
     required this.textPrimary,
@@ -39,6 +40,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
   final Color background; // page bg (gray-950 / gray-200)
   final Color card; // card + drawer (gray-900 / gray-100)
   final Color cardSecondary; // chips, secondary fills (gray-800 / gray-200)
+  final Color surfaceRaised; // sheets + dialogs (gray-800 / white)
   final Color border; // card borders (gray-800 / gray-300)
   final Color divider; // hairline dividers (gray-700 / gray-300)
   final Color textPrimary; // body + headings (white / gray-900)
@@ -67,6 +69,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     background: Color(0xFF030712), // gray-950
     card: Color(0xFF111827), // gray-900
     cardSecondary: Color(0xFF1F2937), // gray-800
+    surfaceRaised: Color(0xFF1F2937), // gray-800
     border: Color(0xFF1F2937), // gray-800
     divider: Color(0xFF374151), // gray-700
     textPrimary: Color(0xFFFFFFFF),
@@ -110,6 +113,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     background: Color(0xFFE5E7EB), // gray-200
     card: Color(0xFFF3F4F6), // gray-100
     cardSecondary: Color(0xFFE5E7EB), // gray-200
+    surfaceRaised: Color(0xFFFFFFFF), // white (raised overlays)
     border: Color(0xFFD1D5DB), // gray-300
     divider: Color(0xFFD1D5DB), // gray-300
     textPrimary: Color(0xFF111827), // gray-900
@@ -151,6 +155,21 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
   /// static colors behaved the same way).
   static EnclavdPalette of(BuildContext context) =>
       Theme.of(context).extension<EnclavdPalette>() ?? dark;
+
+  /// Light-mode soft shadow for raised overlays (sheets/dialogs). Dark mode
+  /// raises by surface step instead of a shadow.
+  static const List<BoxShadow> elevation1 = [
+    BoxShadow(
+      color: Color(0x0D111827), // rgba(17,24,39,.05)
+      offset: Offset(0, 1),
+      blurRadius: 2,
+    ),
+    BoxShadow(
+      color: Color(0x14111827), // rgba(17,24,39,.08)
+      offset: Offset(0, 4),
+      blurRadius: 14,
+    ),
+  ];
 
   Color rankName(String rank) =>
       rankNameColors[rank] ?? rankNameColors['Member']!;
@@ -245,6 +264,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
     Color? background,
     Color? card,
     Color? cardSecondary,
+    Color? surfaceRaised,
     Color? border,
     Color? divider,
     Color? textPrimary,
@@ -264,6 +284,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
       background: background ?? this.background,
       card: card ?? this.card,
       cardSecondary: cardSecondary ?? this.cardSecondary,
+      surfaceRaised: surfaceRaised ?? this.surfaceRaised,
       border: border ?? this.border,
       divider: divider ?? this.divider,
       textPrimary: textPrimary ?? this.textPrimary,
@@ -293,6 +314,7 @@ class EnclavdPalette extends ThemeExtension<EnclavdPalette> {
       background: Color.lerp(background, other.background, t)!,
       card: Color.lerp(card, other.card, t)!,
       cardSecondary: Color.lerp(cardSecondary, other.cardSecondary, t)!,
+      surfaceRaised: Color.lerp(surfaceRaised, other.surfaceRaised, t)!,
       border: Color.lerp(border, other.border, t)!,
       divider: Color.lerp(divider, other.divider, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
@@ -461,9 +483,9 @@ ThemeData buildEnclavdTheme({bool light = false}) {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16), // rounded-2xl
-        side: BorderSide(color: pal.border, width: 2),
+        side: BorderSide(color: pal.border, width: 1),
       ),
-      margin: const EdgeInsets.only(bottom: 24),
+      margin: const EdgeInsets.only(bottom: 32),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -513,7 +535,7 @@ ThemeData buildEnclavdTheme({bool light = false}) {
       backgroundColor: pal.cardSecondary,
       contentTextStyle: base.textTheme.bodyMedium?.copyWith(
         color: pal.textPrimary,
-        fontSize: 13.5,
+        fontSize: 13,
       ),
       actionTextColor: pal.link,
       behavior: SnackBarBehavior.floating,

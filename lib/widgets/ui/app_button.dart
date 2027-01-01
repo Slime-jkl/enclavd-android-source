@@ -83,8 +83,8 @@ class _AppButtonState extends State<AppButton> {
   @override
   Widget build(BuildContext context) {
     final palette = context.enclavd;
-    final height = widget.size == AppButtonSize.medium ? 44.0 : 34.0;
-    final fontSize = widget.size == AppButtonSize.medium ? 14.0 : 12.5;
+    final height = widget.size == AppButtonSize.medium ? 44.0 : 40.0;
+    final fontSize = widget.size == AppButtonSize.medium ? 14.0 : 12;
 
     late Color background;
     late Color foreground;
@@ -146,7 +146,9 @@ class _AppButtonState extends State<AppButton> {
             style: TextStyle(
               color: foreground,
               fontSize: fontSize,
-              fontWeight: FontWeight.w600,
+              fontWeight: widget.variant == AppButtonVariant.primary
+                  ? FontWeight.w700
+                  : FontWeight.w600,
               letterSpacing: 0.1,
             ),
           ),
@@ -203,7 +205,7 @@ class AppIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.tooltip,
-    this.size = 36,
+    this.size = 40,
     this.variant = AppButtonVariant.ghost,
   });
 
