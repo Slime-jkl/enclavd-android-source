@@ -84,7 +84,7 @@ class _AppButtonState extends State<AppButton> {
   Widget build(BuildContext context) {
     final palette = context.enclavd;
     final height = widget.size == AppButtonSize.medium ? 44.0 : 40.0;
-    final fontSize = widget.size == AppButtonSize.medium ? 14.0 : 12;
+    final fontSize = widget.size == AppButtonSize.medium ? 14.0 : 12.0;
 
     late Color background;
     late Color foreground;
