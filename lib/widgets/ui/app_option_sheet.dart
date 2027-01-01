@@ -76,7 +76,7 @@ Future<T?> showAppOptionSheet<T>({
                                 color: isSelected
                                     ? palette.link
                                     : palette.textPrimary,
-                                fontSize: 14.5,
+                                fontSize: 14,
                                 fontWeight: isSelected
                                     ? FontWeight.w600
                                     : FontWeight.w500,

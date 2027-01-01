@@ -344,7 +344,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               child: Text(
                 'No older notifications',
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 11,
                   color: palette.textSecondary,
                 ),
               ),

@@ -293,7 +293,7 @@ class _IntroView extends StatelessWidget {
                 'feels most like you. Your results appear instantly.',
                 style: TextStyle(
                     color: context.enclavd.textSecondary,
-                    fontSize: 13.5,
+                    fontSize: 13,
                     height: 1.45),
               ),
               const SizedBox(height: 12),
@@ -355,7 +355,7 @@ class _StatChip extends StatelessWidget {
         ),
         child: Column(
           children: [
-            FaIcon(icon, size: 15, color: context.enclavd.link),
+            FaIcon(icon, size: 16, color: context.enclavd.link),
             const SizedBox(height: 6),
             Text(value,
                 style:
@@ -604,7 +604,7 @@ class _OptionRow extends StatelessWidget {
                   child: Text(option.label,
                       style: TextStyle(
                         color: context.enclavd.textPrimary,
-                        fontSize: 14.5,
+                        fontSize: 14,
                         fontWeight:
                             selected ? FontWeight.w600 : FontWeight.w500,
                       )),

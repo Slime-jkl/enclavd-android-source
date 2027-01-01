@@ -42,7 +42,7 @@ class RepliesToggle extends StatelessWidget {
               label,
               style: TextStyle(
                 color: context.enclavd.link,
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),

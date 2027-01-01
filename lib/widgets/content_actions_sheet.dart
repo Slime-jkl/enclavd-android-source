@@ -71,13 +71,13 @@ class _ContentActionTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 15),
         child: Row(
           children: [
-            FaIcon(icon, size: 15, color: color),
+            FaIcon(icon, size: 16, color: color),
             const SizedBox(width: 12),
             Text(
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 14.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -270,7 +270,7 @@ class _ReportContentFormState extends State<_ReportContentForm> {
             const SizedBox(height: 6),
             Text(
               _error!,
-              style: TextStyle(color: palette.error, fontSize: 12.5),
+              style: TextStyle(color: palette.error, fontSize: 12),
             ),
           ],
           const SizedBox(height: 8),

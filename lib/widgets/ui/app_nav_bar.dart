@@ -56,8 +56,8 @@ class AppNavBar extends StatelessWidget {
   final Set<int> badges;
 
   static const double _barHeight = 60;
-  static const double _pipWidth = 18;
-  static const double _pipHeight = 3;
+  static const double _pipWidth = 20;
+  static const double _pipHeight = 3.5;
 
   /// Distance from the bottom of the bar to the pip.
   static const double _pipBottom = 6;
@@ -224,7 +224,7 @@ class _ProfileTabState extends State<_ProfileTab> {
                   duration: AppMotion.fast,
                   curve: AppMotion.emphasized,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 10,
                     height: 1.1,
                     fontWeight:
                         widget.selected ? FontWeight.w600 : FontWeight.w500,
@@ -354,7 +354,7 @@ class _NavTabState extends State<_NavTab> {
                   duration: AppMotion.fast,
                   curve: AppMotion.emphasized,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 10,
                     height: 1.1,
                     fontWeight:
                         widget.selected ? FontWeight.w600 : FontWeight.w500,

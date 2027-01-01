@@ -315,7 +315,7 @@ class _InviteCardState extends State<_InviteCard> {
                 child: Text(
                   'Expires: ${formatInviteExpiry(invite.validUntil)}',
                   style: TextStyle(
-                      fontSize: 12.5, color: context.enclavd.textSecondary),
+                      fontSize: 12, color: context.enclavd.textSecondary),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -378,7 +378,7 @@ class _StatusLabel extends StatelessWidget {
     return Text(
       label,
       style: TextStyle(
-        fontSize: 12.5,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
         color: color,
       ),

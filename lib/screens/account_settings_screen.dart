@@ -406,7 +406,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     ),
                     child: Text(error!,
                         style: TextStyle(
-                            fontSize: 12.5, color: context.enclavd.likeActive)),
+                            fontSize: 12, color: context.enclavd.likeActive)),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -523,7 +523,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                       obscure
                           ? FontAwesomeIcons.solidEye
                           : FontAwesomeIcons.solidEyeSlash,
-                      size: 15,
+                      size: 16,
                     ),
                     onPressed: () => setDialogState(() => obscure = !obscure),
                   ),
@@ -873,7 +873,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     Text(
                       'Use the button to securely change your password.',
                       style: TextStyle(
-                          fontSize: 12.5, color: context.enclavd.textSecondary),
+                          fontSize: 12, color: context.enclavd.textSecondary),
                     ),
                   ],
                 ),
@@ -907,7 +907,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     Text(
                       'Manage the members you have blocked.',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12,
                         color: context.enclavd.textSecondary,
                       ),
                     ),
@@ -957,7 +957,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 'Permanently delete your account and personal data. This '
                 'cannot be undone.',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   color: context.enclavd.textSecondary,
                 ),
               ),
@@ -1078,7 +1078,7 @@ class _ErrorBanner extends StatelessWidget {
           Expanded(
             child: Text(text,
                 style: TextStyle(
-                    fontSize: 12.5, color: context.enclavd.likeActive)),
+                    fontSize: 12, color: context.enclavd.likeActive)),
           ),
         ],
       ),
@@ -1256,7 +1256,7 @@ class _PrivacyCheck extends StatelessWidget {
           Expanded(
             child: Text(label,
                 style: TextStyle(
-                    color: context.enclavd.textPrimary, fontSize: 13.5)),
+                    color: context.enclavd.textPrimary, fontSize: 13)),
           ),
         ],
       ),

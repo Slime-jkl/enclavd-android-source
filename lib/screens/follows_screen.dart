@@ -88,7 +88,7 @@ class _FollowsScreenState extends State<FollowsScreen>
               Text(
                 '@${widget.username}',
                 style: TextStyle(
-                    fontSize: 12.5, color: context.enclavd.textSecondary),
+                    fontSize: 12, color: context.enclavd.textSecondary),
               ),
             ],
           ),
@@ -446,7 +446,7 @@ class _UserRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: context.enclavd.textSecondary,
-                            fontSize: 12.5),
+                            fontSize: 12),
                       ),
                     ],
                   ],

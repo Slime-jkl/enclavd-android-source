@@ -401,7 +401,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   tooltip: 'Clear search',
                   icon: FaIcon(
                     FontAwesomeIcons.circleXmark,
-                    size: 15,
+                    size: 16,
                     color: palette.textSecondary,
                   ),
                   onPressed: () {
@@ -675,7 +675,7 @@ class _ConversationRow extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: palette.textPrimary,
-                                  fontSize: 14.5,
+                                  fontSize: 14,
                                   fontWeight: unread > 0
                                       ? FontWeight.w700
                                       : FontWeight.w600,
@@ -688,7 +688,7 @@ class _ConversationRow extends StatelessWidget {
                                 time,
                                 style: TextStyle(
                                   color: palette.textSecondary,
-                                  fontSize: 10.5,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -708,7 +708,7 @@ class _ConversationRow extends StatelessWidget {
                                       ? palette.textPrimary
                                           .withValues(alpha: 0.82)
                                       : palette.textSecondary,
-                                  fontSize: 12.5,
+                                  fontSize: 12,
                                 ),
                               ),
                             ),

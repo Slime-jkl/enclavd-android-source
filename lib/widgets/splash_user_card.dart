@@ -65,7 +65,7 @@ class SplashUserCard extends StatelessWidget {
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+        padding: const EdgeInsets.all(22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,7 +89,7 @@ class SplashUserCard extends StatelessWidget {
                 color: rankColor,
                 fontSize: 23,
                 fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
+                letterSpacing: -0.6,
                 height: 1.1,
               ),
             ),
@@ -252,7 +252,7 @@ class _CardStat extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: palette.textSecondary.withValues(alpha: 0.75),
-            fontSize: 8.5,
+            fontSize: 9,
             fontWeight: FontWeight.w700,
             letterSpacing: 1.1,
           ),
@@ -265,7 +265,7 @@ class _CardStat extends StatelessWidget {
             maxLines: 1,
             style: TextStyle(
               color: palette.textPrimary,
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.1,
             ),

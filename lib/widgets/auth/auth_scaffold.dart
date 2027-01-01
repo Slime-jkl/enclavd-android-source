@@ -94,7 +94,7 @@ class AuthScaffold extends StatelessWidget {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: palette.textSecondary,
-                                fontSize: 13.5,
+                                fontSize: 13,
                                 height: 1.35,
                               ),
                             ),
@@ -174,7 +174,7 @@ class AuthNotice extends StatelessWidget {
             Expanded(
               child: Text(
                 message,
-                style: TextStyle(color: color, fontSize: 12.5, height: 1.35),
+                style: TextStyle(color: color, fontSize: 12, height: 1.35),
               ),
             ),
           ],

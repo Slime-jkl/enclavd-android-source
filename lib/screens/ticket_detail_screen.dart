@@ -203,7 +203,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                     const SizedBox(height: 2),
                     Text('Report #${detail.id}',
                         style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             color: context.enclavd.textSecondary)),
                   ],
                 ),
@@ -243,13 +243,13 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
               const SizedBox(height: 12),
               Text('Description',
                   style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: context.enclavd.textSecondary)),
               const SizedBox(height: 6),
               Text(detail.content,
                   style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 13,
                       height: 1.45,
                       color: context.enclavd.textPrimary)),
               if (!detail.isClosed) ...[
@@ -299,7 +299,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                     'No activity yet. Use the box below to add more '
                     'information or follow up.',
                     style: TextStyle(
-                        fontSize: 12.5, color: context.enclavd.textSecondary),
+                        fontSize: 12, color: context.enclavd.textSecondary),
                   ),
                 )
               else
@@ -389,7 +389,7 @@ class _TypeChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text(type,
               style:
-                  const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500)),
+                  const TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
         ],
       ),
     );
@@ -423,7 +423,7 @@ class _StatusPill extends StatelessWidget {
           const SizedBox(width: 5),
           Text(status,
               style: TextStyle(
-                  fontSize: 11.5, fontWeight: FontWeight.w600, color: color)),
+                  fontSize: 11, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
     );
@@ -458,14 +458,14 @@ class _ReplyBubble extends StatelessWidget {
                     child: Text(event.username,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 12.5, fontWeight: FontWeight.w600)),
+                            fontSize: 12, fontWeight: FontWeight.w600)),
                   ),
                   const SizedBox(width: 6),
                   RankBadge(rank: event.rank),
                   const Spacer(),
                   Text(event.date,
                       style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 10,
                           color: context.enclavd.textSecondary)),
                 ],
               ),
@@ -480,7 +480,7 @@ class _ReplyBubble extends StatelessWidget {
                   border: Border.all(color: context.enclavd.border),
                 ),
                 child: Text(event.content,
-                    style: const TextStyle(fontSize: 12.5, height: 1.4)),
+                    style: const TextStyle(fontSize: 12, height: 1.4)),
               ),
             ],
           ),
@@ -515,7 +515,7 @@ class _LogChip extends StatelessWidget {
             Flexible(
               child: Text(event.ticketLog,
                   style: TextStyle(
-                      fontSize: 11.5, color: context.enclavd.textSecondary)),
+                      fontSize: 11, color: context.enclavd.textSecondary)),
             ),
             const SizedBox(width: 8),
             Text(event.date,
@@ -552,7 +552,7 @@ class _ErrorBanner extends StatelessWidget {
           Expanded(
             child: Text(text,
                 style: TextStyle(
-                    fontSize: 12.5, color: context.enclavd.likeActive)),
+                    fontSize: 12, color: context.enclavd.likeActive)),
           ),
         ],
       ),

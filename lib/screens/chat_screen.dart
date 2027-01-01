@@ -810,7 +810,7 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       icon: FaIcon(
         _blockedByMe ? FontAwesomeIcons.userCheck : FontAwesomeIcons.userSlash,
-        size: 15,
+        size: 16,
       ),
     );
 
@@ -892,7 +892,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     ? 'You blocked $name. Messages are paused until you unblock.'
                     : "You can't send messages to $name.",
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   height: 1.35,
                   color: palette.error,
                 ),
@@ -1137,7 +1137,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Text(
           'Typing...',
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: FontWeight.w500,
             fontStyle: FontStyle.italic,
             color: palette.link,
@@ -1203,16 +1203,16 @@ class _ChatScreenState extends State<ChatScreen> {
                       filled: true,
                       fillColor: palette.card,
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(999),
                         borderSide: BorderSide(color: palette.border),
                       ),
                       disabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(999),
                         borderSide: BorderSide(color: palette.border),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(color: palette.link, width: 1.5),
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: BorderSide(color: palette.link, width: 2),
                       ),
                     ),
                   ),
@@ -1671,7 +1671,7 @@ class _ForwardPickerState extends State<_ForwardPicker> {
             ),
             child: Text(
               _error!,
-              style: TextStyle(color: palette.error, fontSize: 12.5),
+              style: TextStyle(color: palette.error, fontSize: 12),
             ),
           ),
         Flexible(
@@ -1800,7 +1800,7 @@ class _ChatHeader extends StatelessWidget {
                     child: Center(
                       child: FaIcon(
                         FontAwesomeIcons.solidUser,
-                        size: 15,
+                        size: 16,
                         color: palette.textSecondary,
                       ),
                     ),
@@ -1842,7 +1842,7 @@ class _ChatHeader extends StatelessWidget {
                       Text(
                         status,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
                           color: statusColor,
                         ),
@@ -2138,7 +2138,7 @@ class _MessageBubble extends StatelessWidget {
                   'Forwarded',
                   style: TextStyle(
                     color: ink.withValues(alpha: 0.7),
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -2159,7 +2159,7 @@ class _MessageBubble extends StatelessWidget {
             bubbleText,
             style: TextStyle(
               color: ink,
-              fontSize: 14.5,
+              fontSize: 14,
               height: 1.38,
               fontStyle: tombstone ? FontStyle.italic : FontStyle.normal,
             ),
@@ -2185,7 +2185,7 @@ class _MessageBubble extends StatelessWidget {
         children: [
           Text(
             formatMessageTime(message.createdAt),
-            style: TextStyle(fontSize: 10.5, color: metaInk),
+            style: TextStyle(fontSize: 10, color: metaInk),
           ),
           if (isMine) ...[
             const SizedBox(width: 8),
@@ -2392,7 +2392,7 @@ class _QuoteCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: authorColor,
-              fontSize: 11.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -2403,7 +2403,7 @@ class _QuoteCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: bodyColor,
-              fontSize: 12.5,
+              fontSize: 12,
               height: 1.3,
             ),
           ),
@@ -2459,7 +2459,7 @@ class _ReactionRow extends StatelessWidget {
                       ? '${reaction.emoji} ${reaction.count}'
                       : reaction.emoji,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     height: 1.2,
                     color: isMine ? Colors.white : palette.textPrimary,
                   ),

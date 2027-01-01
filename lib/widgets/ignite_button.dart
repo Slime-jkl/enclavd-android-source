@@ -111,10 +111,10 @@ class IgniteButtonState extends State<IgniteButton> {
       borderRadius: BorderRadius.circular(8),
       child: Padding(
         // Matches the like/comment groups so all five metrics share one
-        // rhythm: 8px side padding, 6px icon-to-count gap, 40px touch height.
+        // rhythm: 8px side padding, 6px icon-to-count gap, 44px touch height.
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: SizedBox(
-          height: 40,
+          height: 44,
           child: KeyedSubtree(
             key: widget.contentKey,
             child: Row(

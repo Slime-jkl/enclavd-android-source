@@ -111,7 +111,7 @@ class _CommentOwnerMenu extends StatelessWidget {
                                   style: TextStyle(
                                     color: nameColor,
                                     fontWeight: FontWeight.w600,
-                                    fontSize: 13.5,
+                                    fontSize: 13,
                                     decoration: blocked
                                         ? TextDecoration.lineThrough
                                         : null,
@@ -123,7 +123,7 @@ class _CommentOwnerMenu extends StatelessWidget {
                                   relativeTime(comment.createdAtUtc),
                                   style: TextStyle(
                                     color: palette.textSecondary,
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                   ),
                                 ),
                               ],
@@ -138,7 +138,7 @@ class _CommentOwnerMenu extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: palette.textPrimary,
-                          fontSize: 14.5,
+                          fontSize: 14,
                           height: 1.4,
                         ),
                       ),
@@ -153,7 +153,7 @@ class _CommentOwnerMenu extends StatelessWidget {
                               style: TextStyle(
                                 color: palette.textSecondary,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
+                                fontSize: 13,
                               ),
                             ),
                           ),
@@ -173,7 +173,7 @@ class _CommentOwnerMenu extends StatelessWidget {
                               style: TextStyle(
                                 color: palette.likeActive,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
+                                fontSize: 13,
                               ),
                             ),
                           ),

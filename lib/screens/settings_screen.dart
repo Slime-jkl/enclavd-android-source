@@ -351,7 +351,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         color: context.enclavd.link, size: 18),
                     title: const Text('iOS notifications'),
                     subtitle: Text(_iosPermissionText,
-                        style: const TextStyle(fontSize: 12.5)),
+                        style: const TextStyle(fontSize: 12)),
                     trailing: TextButton(
                       onPressed: () => MessageNotifications.instance
                           ?.openOsNotificationSettings(),
@@ -401,7 +401,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       color: context.enclavd.link, size: 18),
                   title: const Text('Push delivery'),
                   subtitle: Text(_deliveryModeText,
-                      style: const TextStyle(fontSize: 12.5)),
+                      style: const TextStyle(fontSize: 12)),
                 ),
               ),
             ],

@@ -124,7 +124,7 @@ class _FeedbackCarouselState extends State<FeedbackCarousel> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: palette.textSecondary,
-                      fontSize: 11.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.9,
                     ),
@@ -135,7 +135,7 @@ class _FeedbackCarouselState extends State<FeedbackCarousel> {
                     '${_page + 1} / $_slideCount',
                     style: TextStyle(
                       color: palette.textSecondary,
-                      fontSize: 11.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -219,7 +219,7 @@ class _AlertCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style:
-                        TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                        TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -293,7 +293,7 @@ class _SurveyCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

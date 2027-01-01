@@ -360,7 +360,7 @@ class _DomainsScreenState extends State<DomainsScreen> {
             minimumSize: const Size(0, 32),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             textStyle:
-                const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
           child: const Text('Try again'),
         ),
@@ -568,7 +568,7 @@ class _CommunityTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 9.5,
+                  fontSize: 10,
                   color: context.enclavd.textSecondary,
                 ),
               ),
@@ -711,7 +711,7 @@ class _FeedHeader extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 10,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.3,
                 color: context.enclavd.textSecondary,
@@ -722,7 +722,7 @@ class _FeedHeader extends StatelessWidget {
           Text(
             '$total ${total == 1 ? 'thread' : 'threads'}',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: context.enclavd.textSecondary,
             ),
@@ -776,7 +776,7 @@ class _FeedNotice extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: context.enclavd.textPrimary,
                   ),

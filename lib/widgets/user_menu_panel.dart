@@ -200,7 +200,7 @@ class _MenuItem extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
         child: Row(
           children: [
-            FaIcon(icon, size: 15, color: context.enclavd.textSecondary),
+            FaIcon(icon, size: 16, color: context.enclavd.textSecondary),
             const SizedBox(width: 14),
             Expanded(
               child: Text(

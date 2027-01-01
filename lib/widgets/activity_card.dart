@@ -51,7 +51,7 @@ class ActivityNote extends StatelessWidget {
         Text(
           relativeTime(item.createdAt),
           style:
-              TextStyle(fontSize: 11.5, color: context.enclavd.textSecondary),
+              TextStyle(fontSize: 11, color: context.enclavd.textSecondary),
         ),
       ],
     );
@@ -77,7 +77,7 @@ class ActivityFollowCard extends StatelessWidget {
     return Material(
       color: context.enclavd.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: context.enclavd.border),
       ),
       clipBehavior: Clip.antiAlias,
@@ -128,7 +128,7 @@ class ActivityFollowCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: context.enclavd.textSecondary,
-                            fontSize: 12.5),
+                            fontSize: 12),
                       ),
                     ],
                   ],

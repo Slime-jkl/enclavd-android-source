@@ -264,7 +264,7 @@ class _HowVotingWorks extends StatelessWidget {
                 Text(
                   'x$votingPower',
                   style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w800,
                       color: context.enclavd.link),
                 ),
@@ -332,7 +332,7 @@ class _SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           // Bare icon: a tinted chip read as clutter next to the title.
-          FaIcon(icon, size: 15, color: context.enclavd.link),
+          FaIcon(icon, size: 16, color: context.enclavd.link),
           const SizedBox(width: 10),
           Text(
             title,
@@ -417,7 +417,7 @@ class _VoteCard extends StatelessWidget {
                 child: Text(
                   vote.title,
                   style: const TextStyle(
-                      fontSize: 16.5, fontWeight: FontWeight.w700, height: 1.3),
+                      fontSize: 17, fontWeight: FontWeight.w700, height: 1.3),
                 ),
               ),
               if (vote.completed) ...[
@@ -437,7 +437,7 @@ class _VoteCard extends StatelessWidget {
             Text(
               vote.description,
               style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 13,
                   color: context.enclavd.textSecondary,
                   height: 1.5),
             ),
@@ -463,7 +463,7 @@ class _VoteCard extends StatelessWidget {
       children: [
         Text('Created by',
             style: TextStyle(
-                fontSize: 11.5, color: context.enclavd.textSecondary)),
+                fontSize: 11, color: context.enclavd.textSecondary)),
         const SizedBox(width: 8),
         InkWell(
           onTap: onCreatorTap,
@@ -555,7 +555,7 @@ class _VoteCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     vote.options[i],
-                    style: const TextStyle(fontSize: 13.5),
+                    style: const TextStyle(fontSize: 13),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -570,7 +570,7 @@ class _VoteCard extends StatelessWidget {
                     Text(
                       '${vote.counts[i]} votes',
                       style: TextStyle(
-                          fontSize: 10.5, color: context.enclavd.textSecondary),
+                          fontSize: 10, color: context.enclavd.textSecondary),
                     ),
                   ],
                 ),
@@ -699,12 +699,12 @@ class _EndChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           FaIcon(FontAwesomeIcons.clock,
-              size: 10.5, color: context.enclavd.textSecondary),
+              size: 10, color: context.enclavd.textSecondary),
           const SizedBox(width: 6),
           Text(
             '$label ${formatMessageTime(vote.endDate)}',
             style:
-                TextStyle(fontSize: 11.5, color: context.enclavd.textSecondary),
+                TextStyle(fontSize: 11, color: context.enclavd.textSecondary),
           ),
         ],
       ),

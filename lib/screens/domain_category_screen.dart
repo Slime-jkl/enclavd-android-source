@@ -271,7 +271,7 @@ class _CategoryHeader extends StatelessWidget {
                   Text(
                     category.description!,
                     style: TextStyle(
-                        fontSize: 12.5, color: context.enclavd.textSecondary),
+                        fontSize: 12, color: context.enclavd.textSecondary),
                   ),
                 ],
               ],

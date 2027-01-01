@@ -234,7 +234,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : FaIcon(FontAwesomeIcons.check,
-                    size: 15, color: context.enclavd.link),
+                    size: 16, color: context.enclavd.link),
             label: const Text('Apply'),
           ),
         ],
@@ -480,7 +480,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 9.5,
+                fontSize: 10,
                 fontWeight: FontWeight.w600,
                 color: color,
               ),
@@ -563,7 +563,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
           Text(
             filter.label,
             style: TextStyle(
-              fontSize: 9.5,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: color,
             ),

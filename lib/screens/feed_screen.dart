@@ -1958,7 +1958,7 @@ class _MaintenanceBanner extends StatelessWidget {
                 Text(
                   'The site is currently in maintenance mode.',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     color: context.enclavd.textSecondary,
                   ),
                 ),
